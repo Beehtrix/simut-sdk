@@ -2,6 +2,11 @@
 
 Todas as mudanças relevantes deste repositório são registradas aqui. As versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/): enquanto a versão for 0.x, uma versão menor pode mudar a API, e esta página diz o que muda para quem chama o SDK.
 
+## [Não publicado]
+
+### Testes
+- **A suíte de integração Java roda contra qualquer UID.** Ela comparava o UID do aparelho com o `SIMU000000000001` e, contra a `simut-2` do Docker Compose (`SIMU000000000002`), parava dizendo que o aparelho tinha bloqueado o cliente, quando a diferença era só o UID. Agora ela lê o UID no `/api/login_init`, e o `build_and_test.sh` roda a v3.0.4-pro com o `SIMU000000000002` ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#suíte-de-integração-com-outro-uid-2026-12-12-host-e-simulador)).
+
 ## [0.2.0] — 2026-12-12
 
 No Maven Central (`io.github.angelointj:simut-sdk:0.2.0`) e no GitHub, com o JAR, as fontes, o Javadoc e o `SHA256SUMS`, cada JAR assinado pela mesma chave da 0.1.0 ([como conferir](SECURITY.md#conferir-o-que-você-baixou)). Em 0.x uma versão menor pode mudar a API: o que muda para quem chama o SDK está abaixo, e nada do que existia na 0.1.0 saiu.

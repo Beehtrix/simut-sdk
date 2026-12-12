@@ -4,7 +4,7 @@ Um backend mínimo e completo que recebe o que os aparelhos SIMUT enviam, manté
 
 Requer aparelhos com o firmware simut-pro **v3.0.4-pro ou mais novo**; o ambiente é o único suportado por enquanto ([escopo de suporte](../../README.md#escopo-de-suporte)).
 
-**Verificado em 2026-12-10** pelo [`run_e2e.py`](run_e2e.py) com Tomcat 11.0.30 (tarball da Apache), JDK Temurin 21.0.13.1, Maven 3.9.16, PostgreSQL 16 e 18 (imagens Docker oficiais) e o simulador deste repositório no papel do aparelho (firmware `3.0.4-pro`): 155 de 155 checagens. No mesmo dia, contra uma Pico W com o firmware `3.0.4-pro`, 13 de 13. Os resultados estão em [`docs/VERIFICATION.md`](../../docs/VERIFICATION.md#preparação-da-010-2026-12-10-host) e na [sessão da bancada](../../docs/VERIFICATION.md#medições-na-bancada-física-2026-12-10-pico-w-candidata-010).
+**Verificado em 2026-12-12** pelo [`run_e2e.py`](run_e2e.py) com Tomcat 11.0.30 (tarball da Apache), JDK Temurin 21.0.13.1, Maven 3.9.16, PostgreSQL 16 e 18 (imagens Docker oficiais) e o simulador deste repositório no papel do aparelho: 155 de 155 checagens com o firmware `3.1.0-pro` e 78 de 78 com o `3.0.4-pro` (`--firmware 3.0.4-pro`, só o PostgreSQL 18). No mesmo dia, contra uma Pico W com o firmware `3.1.0-pro`, 13 de 13; com o `3.0.4-pro`, 13 de 13 em 2026-12-10. Os resultados estão em [`docs/VERIFICATION.md`](../../docs/VERIFICATION.md#preparação-da-010-2026-12-10-host) e na [sessão da bancada](../../docs/VERIFICATION.md#medições-na-bancada-física-2026-12-10-pico-w-candidata-010).
 
 ## O que ele faz
 
@@ -208,7 +208,7 @@ No log, `SIMUT backend pronto: 1 de 1 aparelho(s) registrado(s)` diz que a aplic
 
 ### 7. Aponte os aparelhos para o servidor
 
-Cada aparelho precisa mandar a telemetria em JSON para o servidor, na porta do Tomcat e no caminho `/simut/webhook/simut`, com a 2ª linha de alarmes ligada e o caminho dela vazio: assim ela usa o da telemetria seguido de `/alarm`. Isso se configura na interface web do aparelho ou pela API. O console serial é só de emergência e não tem esses comandos: numa Pico W com o firmware `3.0.4-pro`, `conf tel ...` respondeu "Comando desconhecido" (bancada de 2026-12-10).
+Cada aparelho precisa mandar a telemetria em JSON, por HTTP sem TLS (o conector do exemplo é HTTP simples), para o servidor, na porta do Tomcat e no caminho `/simut/webhook/simut`, com a 2ª linha de alarmes ligada e o caminho dela vazio: assim ela usa o da telemetria seguido de `/alarm`. Isso se configura na interface web do aparelho ou pela API. O console serial é só de emergência e não tem esses comandos: numa Pico W com o firmware `3.0.4-pro`, `conf tel ...` respondeu "Comando desconhecido" (bancada de 2026-12-10).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../docs/images/equalizacao-dark.svg">
@@ -221,13 +221,19 @@ O que cada aparelho dispara depois de apontado para o servidor: cada `POST` leva
 Pela API, com o SDK e a conta de serviço (a máscara `7945` inclui `SYS_CONFIG`), uma vez por aparelho:
 
 ```java
-CommitResult r = registry.get("E6642815E34C1824").commitAll(
-    "{\"sys\":{\"t_srv\":\"192.168.3.10\",\"t_port\":8080,\"t_path\":\"/simut/webhook/simut\",\"a_path\":\"\"}}",
+SimutClient device = registry.get("E6642815E34C1824");
+CommitResult r = device.commitAll(
+    "{\"sys\":{\"t_srv\":\"192.168.3.10\",\"t_port\":8080,\"t_path\":\"/simut/webhook/simut\","
+        + "\"t_transport\":0,\"t_sec\":false,\"a_path\":\"\"}}",
     false, false, false);
-// r.applied() traz "telemetry" e "alarm_tel": o aparelho aplica na hora, sem reiniciar
+// Com o TLS da telemetria já desligado, r.applied() traz "telemetry" e "alarm_tel": o aparelho aplica na hora.
+// Se ele mandava por TLS, desligá-lo o reinicia uma vez (r.reboot() true, r.rebootFor() ["mqtt"]):
+if (r.reboot()) {
+    device.waitForOnline(Duration.ofSeconds(90));
+}
 ```
 
-Confira em `GET /api/config`: `t_srv`, `t_port` e `t_path` com os valores novos, `t_mode` `0` (JSON), `a_en` `true` (2ª linha ligada) e `a_path` vazio. Se `a_en` estiver `false`, ligue a 2ª linha pela interface web. Na bancada de 2026-12-10, foi assim que a Pico W passou a postar no exemplo, sem reiniciar ([`VERIFICATION.md`](../../docs/VERIFICATION.md)).
+Confira em `GET /api/config`: `t_srv`, `t_port` e `t_path` com os valores novos, `t_transport` `0` (HTTP), `t_sec` `false` (sem TLS), `t_mode` `0` (JSON), `a_en` `true` (2ª linha ligada) e `a_path` vazio. O TLS importa: um aparelho com `t_sec` `true` abre TLS com um Tomcat que fala HTTP simples, e nada chega (na bancada de 2026-12-12, o log do Tomcat mostrou `Invalid character found in method name [0x160x030x01...]` e o acesso, `400`). Na v3.1.0-pro, um `t_port` `0` vale a porta padrão do transporte (80 em HTTP); o exemplo manda a porta do Tomcat sempre. Se `a_en` estiver `false`, ligue a 2ª linha pela interface web. Na bancada de 2026-12-12, com a v3.1.0-pro, a Pico W estava com o TLS da telemetria ligado: nesse passo ela reiniciou uma vez e passou a postar no exemplo ([`VERIFICATION.md`](../../docs/VERIFICATION.md#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)).
 
 ### 8. Confira
 
@@ -454,6 +460,7 @@ Se a equalização falha, a causa está num destes pontos: a recusa do webhook, 
 | O deploy falha com `O recurso JNDI jdbc/simut não existe` | O WAR saiu sem o `META-INF/context.xml` | Gere o WAR de novo pelo `pom.xml` do exemplo |
 | Webhook `403` `forbidden_source` | O IP do aparelho mudou, ou há um proxy na frente | Corrija `host` em `simut_devices` e publique de novo; com proxy, configure o `RemoteIpValve` |
 | Webhook `404` `device_not_found` | O uid não está em `simut_devices` | Passo 6; o log mostra o uid recusado |
+| Nenhum `POST` do aparelho chega, e o log do Tomcat mostra `Invalid character found in method name [0x160x030x01...]` | A telemetria do aparelho usa TLS (`t_sec` `true` em `GET /api/config`), e o conector do exemplo é HTTP simples | Passo 7: mande `"t_sec": false` (o aparelho reinicia uma vez), ou ponha um proxy com TLS na frente do Tomcat |
 | Webhook `415` | O aparelho está em modo CSV ou personalizado (`t_mode` diferente de `0` em `GET /api/config`) | Escolha JSON na configuração de telemetria da interface web do aparelho; ele guarda o que não entregou e reenvia |
 | A API responde `502` `device_auth_failed` | O aparelho recusou a conta de serviço | Confira `SIMUT_SERVICE_USER`, `SIMUT_SERVICE_PASSWORD` e as permissões da conta |
 | A API responde `503` `api_auth_not_configured` | `SIMUT_API_TOKEN` ausente ou com menos de 32 caracteres | Gere um com `openssl rand -hex 32`, ponha no `/etc/simut/simut.env` e reinicie o Tomcat |

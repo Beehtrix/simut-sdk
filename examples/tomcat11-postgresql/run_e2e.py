@@ -321,8 +321,9 @@ class Postgres:
 
 
 class Simulator:
-    def __init__(self, uid: str, port: int, webhook_url: str, log: Path) -> None:
+    def __init__(self, uid: str, port: int, webhook_url: str, log: Path, firmware: str | None = None) -> None:
         self.uid, self.port, self.webhook_url, self.log = uid, port, webhook_url, log
+        self.firmware = firmware  # None: the simulator's own default, the newest version it reproduces
         self.proc: subprocess.Popen[bytes] | None = None
 
     def start(self) -> None:
@@ -330,7 +331,7 @@ class Simulator:
         with self.log.open("ab") as out:
             self.proc = subprocess.Popen(
                 [sys.executable, str(REPO / "simulator" / "simut_sim.py"), "--port", str(self.port), "--uid", self.uid,
-                 "--webhook-url", self.webhook_url],
+                 "--webhook-url", self.webhook_url, *(["--firmware", self.firmware] if self.firmware else [])],
                 stdout=out, stderr=subprocess.STDOUT,
             )
         wait_for("simulator answering", lambda: self.state().get("uid") == self.uid, 20)
@@ -710,8 +711,12 @@ class Scenario:
             synced = False
         users = pg.query("SELECT count(*) FROM simut_users WHERE device_uid = :'uid';")
         sensors = pg.query("SELECT count(*) FROM simut_sensors WHERE device_uid = :'uid' AND active;")
-        self.check("a new X-SIMUT-Cfg equalizes the database", synced and users == "2" and sensors == "3",
-                   f"cfg_crc={'device CRC' if synced else 'not equalized'}, {users} users, {sensors} active sensors")
+        # admin and servidor, and from firmware v3.1.0-pro on the server account every device carries
+        firmware = sim.state().get("firmware", "3.0.4-pro")
+        expected_users = "2" if firmware == "3.0.4-pro" else "3"
+        self.check("a new X-SIMUT-Cfg equalizes the database", synced and users == expected_users and sensors == "3",
+                   f"cfg_crc={'device CRC' if synced else 'not equalized'}, {users} users ({expected_users} on {firmware}), "
+                   f"{sensors} active sensors")
 
         status, _, _ = self.post("/webhook/simut", DEVICE_UID, device_cfg, readings_body(first))
         rows = pg.query(READINGS)
@@ -1076,7 +1081,7 @@ def run_major(report: Report, major: int, args: argparse.Namespace, jdk: Path, w
     pg = Postgres(major, workdir)
     api_token = new_api_token()
     tomcat = Tomcat(Path(args.catalina_home), workdir / "tomcat", jdk, free_port(), api_token)
-    sim = Simulator(DEVICE_UID, free_port(), f"{tomcat.url}/webhook/simut/alarm", workdir / "simulator.log")
+    sim = Simulator(DEVICE_UID, free_port(), f"{tomcat.url}/webhook/simut/alarm", workdir / "simulator.log", args.firmware)
     slow = SlowDevice()
     try:
         pg.start()
@@ -1137,6 +1142,8 @@ def main() -> int:
     parser.add_argument("--sdk-dir", default=str(REPO / "java"), help="the SDK sources to build and install (default: this repository's java/)")
     parser.add_argument("--cycles", type=int, default=3, help="undeploy/redeploy cycles")
     parser.add_argument("--keep", action="store_true", help="keep each run's temporary directory (logs, CATALINA_BASE)")
+    parser.add_argument("--firmware", choices=["3.1.0-pro", "3.0.4-pro"],
+                        help="the firmware the simulator reproduces (default: its own, the newest)")
     args = parser.parse_args()
     # SIGTERM (a closed terminal, a CI timeout) becomes SystemExit: the `finally` blocks stop what was started.
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))

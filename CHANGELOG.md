@@ -16,6 +16,7 @@ Compatível com o simut-pro **v3.1.0-pro**, de 2026-12-12, e ainda com a v3.0.4-
 - **Simulador:** `--firmware 3.1.0-pro`, o padrão, ou `--firmware 3.0.4-pro`. Na v3.1.0-pro ele traz a conta `server` e as regras dela, a ação `perm`, `log_n` (guardado como a placa o guarda: 0 até a primeira gravação) e a senha atual de 64 caracteres por HTTPS. O Docker Compose sobe um aparelho de cada versão, e `GET /_sim/state` diz qual é a de cada um.
 - **Exemplo Tomcat:** o `simut.env.example` usa a conta `server`, com a mesma senha em todos os aparelhos.
 - **Testes:** a suíte de integração Java roda contra o simulador nas duas versões e confere primeiro que ele diz a versão esperada.
+- **Bancada (2026-12-12):** na Pico W com a v3.1.0-pro, as suítes de bancada passaram por HTTP e por HTTPS, com um passo novo para `setUserPermissions` e as recusas da conta `server`, e a flash foi restaurada byte a byte. A placa confirmou o reinício do primeiro `log_n`, o `t_port` 0 e a senha atual de 64 caracteres aceita como resumo por HTTPS ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)).
 
 ## [0.1.0] — 2026-12-10
 

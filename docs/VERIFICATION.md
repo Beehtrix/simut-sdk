@@ -10,7 +10,7 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 
 | Ambiente | Estado | Observação |
 |---|---|---|
-| **Compatibilidade com a v3.1.0-pro** (ramo `compat/simut-pro-3.1.0`) | **APROVADO no simulador em 2026-12-12; placa pendente** | Contrato, simulador e SDK descrevem a v3.1.0-pro e a v3.0.4-pro, e a suíte de integração Java passa contra o simulador nas duas; nenhuma placa rodou a v3.1.0-pro com o SDK ([detalhes](#compatibilidade-com-a-v310-pro-2026-12-12-host-e-simulador)) |
+| **Compatibilidade com a v3.1.0-pro** (ramo `compat/simut-pro-3.1.0`) | **APROVADO no simulador e na Pico W em 2026-12-12** | Contrato, simulador e SDK descrevem a v3.1.0-pro e a v3.0.4-pro, e a suíte de integração Java passa contra o simulador nas duas ([detalhes](#compatibilidade-com-a-v310-pro-2026-12-12-host-e-simulador)). Na Pico W com a v3.1.0-pro, as suítes de bancada passaram por HTTP e por HTTPS, e a flash foi restaurada byte a byte ([bancada](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)) |
 | **CI no GitHub (`ci.yml`)** | **APROVADO em 2026-12-10** | 11/11 portões no `7d5f2be`, nenhum pulado, em 5 min 56 s; a checagem `ci_local` passou a ser obrigatória na `main` ([detalhes](#publicação-da-010-2026-12-10)) |
 | **Release 0.1.0** | **PUBLICADA em 2026-12-10** | No Maven Central (`io.github.angelointj:simut-sdk:0.1.0`, servida a partir das 18:58:18Z) e no GitHub: os JARs são os mesmos bytes nos dois, as assinaturas conferem com a chave baixada do servidor de chaves, e um projeto novo baixa, compila e roda ([detalhes](#publicação-da-010-2026-12-10)) |
 | **Pipeline local (`python3 tools/ci_local.py`)** | **APROVADO** | 11/11 portões com o JDK 21.0.13.1 primeiro no `PATH`, antes de cada commit do ramo `release/0.1.0` em 2026-12-10, de `cf7fb0a` a `a0ed18e` (8 execuções): de 3 min 36 s a 4 min 23 s por execução, o aumento quase todo no portão 8 (de 5,2 s a 51,6 s), com os controles das figuras ([detalhes](#figuras-desenhadas-pelo-código-2026-12-10-host)). O teste `s16` do laboratório falhou uma vez em quatro execuções da suíte em 2026-12-09, com os scripts inalterados, e segue sem causa conhecida; nas 8 execuções de 2026-12-10, passou |
@@ -25,7 +25,7 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 
 ### O que ainda não rodou
 
-- **A v3.1.0-pro numa placa:** a conta `server`, a ação `perm` e o `log_n` foram conferidos no código-fonte do firmware e no simulador, não numa placa ([detalhes](#compatibilidade-com-a-v310-pro-2026-12-12-host-e-simulador)).
+- **A v3.1.0-pro na Pico 2 W e o exemplo Tomcat contra uma placa com ela:** a bancada de 2026-12-12 rodou na Pico W, sem o exemplo ([detalhes](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)).
 - **O exemplo Tomcat 11 + PostgreSQL no pacote `tomcat11` do Ubuntu:** os arneses usam o tarball da Apache ([detalhes](#exemplo-tomcat-11--postgresql-2026-12-09-host-e-simulador)).
 - **A Pico 2 W:** a última bancada nela foi em 2026-12-08, antes das três revisões e da preparação da 0.1.0.
 - **As correções da revisão de 2026-12-10, uma a uma, na placa:** o prazo e o teto das respostas, o fechamento em paralelo, a recusa de redirecionamento e a recusa de um serial diferente foram provados contra aparelhos falsos ([detalhes](#preparação-da-010-2026-12-10-host)). Na placa rodou o caminho feliz: as suítes e o exemplo rodaram com elas no código, e o exemplo, que cadastra a placa pelo serial, entrou com a conferência ligada.
@@ -36,7 +36,7 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 
 ## Compatibilidade com a v3.1.0-pro (2026-12-12, host e simulador)
 
-O ramo `compat/simut-pro-3.1.0` acompanha o simut-pro v3.1.0-pro, de 2026-12-12, sem deixar a v3.0.4-pro. Tudo abaixo rodou no host e no simulador. **Nenhuma placa rodou a v3.1.0-pro com o SDK.**
+O ramo `compat/simut-pro-3.1.0` acompanha o simut-pro v3.1.0-pro, de 2026-12-12, sem deixar a v3.0.4-pro. Tudo abaixo rodou no host e no simulador; a placa está na [seção seguinte](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro).
 
 - **A API das duas versões, comparada no código-fonte do firmware.** Do código, foram lidos o `commit_all` (seções `users` e `sys`), o `GET /api/config`, o `login_chpass`, a telemetria e a leitura do log de eventos. Dos documentos, a integração com o servidor, a API e a autorização. O que muda para um servidor:
   - **A conta fixa `server`:**
@@ -92,6 +92,62 @@ O ramo `compat/simut-pro-3.1.0` acompanha o simut-pro v3.1.0-pro, de 2026-12-12,
     - "só põe os bits que tem", quando manter um bit que a conta já tinha vale.
   - **Simulador:** um `SIMUT_FIRMWARE` inválido saía como erro sem tratamento.
   - **Datas e contagens:** saíram as que só o repositório fechado confere.
+
+## Medições na bancada física (2026-12-12, Pico W, v3.1.0-pro)
+
+- **Placa:** a Pico W da bancada (`E6642815E34C1824`, nome `SIM0025`), em `192.168.3.24:8080`. A outra Pico da bancada não foi tocada: todo comando do `picotool` levou `--ser`, e ela ficou na mesma porta a sessão inteira.
+- **Imagem:**
+  - a `pico_w_release` da tag `v3.1.0-pro`, compilada num clone separado do firmware;
+  - o `.bin` tem 1.038.876 B, o tamanho que as notas do firmware registram para essa imagem, e a imagem se apresenta como `v=3.1.0-pro` e `env=release`.
+- **Código do SDK:** o do ramo, com o passo 2b novo do `SimutBenchVerificationTest`. Antes da placa, `bash java/build_and_test.sh` passou as suítes do host, com a integração contra o simulador nas duas versões.
+- **Cópia, gravação e migração:**
+  - duas leituras da flash (2.097.152 B) idênticas, SHA-256 `7112c2a708c9a87412f4daaeb35ad17c6e2a3811c803a3b16eb5f3cc15628113`;
+  - a imagem foi gravada pela USB em 14,9 s, o que mantém o sistema de arquivos, e a placa voltou em HTTP em 29,3 s;
+  - a primeira partida pôs a `server` na posição 4, a primeira livre, e as demais contas ficaram;
+  - `GET /api/config` trouxe `log_n` 6, que nunca tinha sido gravado, e o `t_port` 8443 que a v3.0.4-pro guardava.
+- **`SimutBenchVerificationTest`:** passos 1 a 6b aprovados, com o CRC de configuração `6709CFDD` no início.
+  - **Passo 1, o provisionamento do MANUAL §2 feito pelo SDK:**
+    1. o admin achou a `server` em `listUsers()`;
+    2. deu a ela `CALIB` com `setUserPermissions`, ficando com 7945;
+    3. fez o reset da senha;
+    4. a `server` entrou com a senha de uso único e concluiu a troca obrigatória.
+  - **Passo 2b, novo:**
+    - o `setUserPermissions` da `server` mudou os bits de uma conta e manteve o PIN dela;
+    - a placa recusou o bit que a `server` não tem (`users.perms`);
+    - recusou com `users.id` o `perm` no admin, o `perm` nela mesma, a exclusão dela e o PIN para ela;
+    - recusou com `users.name` uma conta nova `SERVER`.
+- **`SimutBenchReviewTest`:** passos 1 a 4, 5a e 6 aprovados; o 5b não foi exercitado, como nas bancadas da v3.0.4-pro.
+  - No passo 4, a chamada depois do ensaio com `reboot:true` levou 33 ms, contra 896 ms de uma chamada com login.
+  - No passo 5a, a placa fechou a conexão ociosa aos 4.996 ms; 6 de 20 POSTs puros falharam, e 20 de 20 pelo SDK responderam, com 5 reenvios.
+- **`SimutBenchAlarmLimitTest`:** 9 de 9 no slot 0, que voltou ao que era (alarme desligado, manutenção 0 s, `temp` de 0,9 a 1,0).
+- **`SimutBenchTouchTest`, por HTTP:**
+  - o toque fez o ensaio responder `503` com `Retry-After: 5` em 46 ms, e `200` de novo 5.099 ms depois;
+  - com 3 retentativas, o SDK recebeu `[503, 200]` em 5.054 ms;
+  - sem retentativas, desistiu em 24 ms com `SimutBusyException(retryAfter=5)`;
+  - com um toque a cada 3 s, desistiu aos 10.062 ms.
+- **Paridade OpenAPI (`tools/bench_openapi_parity.py`), com o contrato novo:**
+  - por HTTP com o relógio acertado, 11 de 11, inclusive `GET /api/users` com a `server` e `GET /api/config` com `log_n`;
+  - por HTTPS com `ntp 0`, 12 de 12, com o `503` de `/api/calib`.
+- **O que só a v3.1.0-pro faz, conferido na placa com ensaios (`_dry=1`):**
+  - **`log_n`:** com o valor nunca gravado, `log_n` 6 respondeu `reboot: true` e `reboot_for: ["web"]`. O commit real reiniciou a placa: na leitura seguinte, o `uptime` era de 40 s. Depois disso, o ensaio do mesmo 6 respondeu `reboot: false`, e `log_n` 1 foi para `rejected`.
+  - **`t_port`:** 0 e `""` foram aceitos (`applied: ["telemetry"]`), e -1 e 65536 foram para `rejected`.
+- **HTTPS (`SimutBenchHttpsTest`):**
+  - par EC P-256 autoassinado com SAN `IP:192.168.3.24`, só no scratchpad da sessão, instalado com `tools/install_tls_cert.py` do [`simut`](https://github.com/angeloINTJ/simut);
+  - a placa voltou servindo TLS em 24,0 s, e o HTTP simples deixou de responder;
+  - passos 0 a 7 aprovados.
+- **Senha atual de 64 caracteres por HTTPS:**
+  - `changePassword("server", sha256Latin1Hex(senhaAtual), senhaNova)` trocou a senha, e o cliente entrou com a nova;
+  - um firmware que passasse esse campo pelo hash de novo compararia SHA-256(SHA-256(senha)) com o guardado e recusaria;
+  - é o caminho que o Javadoc de `changePassword` indica.
+- **`SimutBenchNtpTest`, por HTTPS:**
+  - com o DNS apontado para `192.0.2.1` e `192.0.2.2` por `commit_all` (`reboot_for` `net` e `web`), a placa voltou em 51,9 s e disse `ntp 0` em três leituras, até 80 s de `uptime`;
+  - `renameSensorsLive` saiu em 41 ms como `SimutApiException(503)`, sem `Retry-After`.
+- **Restauração:**
+  - a carga da cópia levou 31,1 s, e a releitura saiu idêntica byte a byte;
+  - a placa voltou em HTTP em 27,4 s, como `SIM0025`, na v3.0.4-pro;
+  - a restauração desfez as senhas da bancada, o certificado, o DNS falso e o `log_n` gravado.
+- **Segredos:** as quatro senhas da sessão (a temporária do admin, a nova do admin e as duas da `server`) ficaram em arquivos `0600` e chegaram aos testes por variável de ambiente. A varredura dos 19 arquivos da sessão e dos 154 de `java/target` não achou nenhuma delas; o controle positivo achou a que foi plantada.
+- **O que não rodou:** o exemplo Tomcat contra a placa e a Pico 2 W.
 
 ## Publicação da 0.1.0 (2026-12-10)
 
@@ -356,17 +412,15 @@ A revisão das mudanças desta bancada (feita com a placa já restaurada) pediu 
 
 Nada disto roda no CI: precisa de uma placa e altera a configuração dela. Guarde as senhas em arquivos `0600` fora do repositório e passe-as por variável de ambiente; nenhum dos testes as imprime. Enquanto uma suíte roda, não abra outra sessão da conta que ela usa: a placa mantém uma sessão por conta, e a nova encerra a anterior.
 
-1. **Backup:** BOOTSEL (toque de 1200 baud na porta CDC ou botão), `picotool save -a --ser <serial> leitura1.bin` duas vezes, `cmp` entre as leituras, `picotool reboot --ser <serial>`.
+1. **Backup:** BOOTSEL (toque de 1200 baud na porta CDC ou botão), `picotool save -a --ser <serial> leitura1.bin` duas vezes, `cmp` entre as leituras, `picotool reboot --ser <serial>`. Para testar outra versão do firmware, grave a imagem dela ainda em BOOTSEL, com `picotool load <firmware.uf2> --ser <serial>` e `picotool reboot --ser <serial>`: a gravação pela USB mantém o sistema de arquivos, então a primeira partida migra os dados como num aparelho em campo.
 2. **Compilar:** `bash java/build_and_test.sh` deixa o JAR e as classes de teste em `java/target/`; os testes abaixo rodam com `java -cp java/target/simut-sdk-0.1.0.jar:java/target/test-classes io.github.angelointj.simut.<Classe>`.
-3. **`SimutBenchVerificationTest`** (cria a conta `server`): `system admin reset confirm` no console serial imprime a senha temporária do admin uma vez; rode com `SIMUT_BENCH_URL`, `SIMUT_BENCH_UID`, `SIMUT_BENCH_ADMIN_OTP` (essa senha), `SIMUT_BENCH_NEW_ADMIN_PASS` e `SIMUT_BENCH_SERVER_PASS`.
+3. **`SimutBenchVerificationTest`** (cria a conta `server` na v3.0.4-pro; na v3.1.0-pro, dá `CALIB` à `server` do aparelho e faz o reset dela): `system admin reset confirm` no console serial imprime a senha temporária do admin uma vez; rode com `SIMUT_BENCH_URL`, `SIMUT_BENCH_UID`, `SIMUT_BENCH_ADMIN_OTP` (essa senha), `SIMUT_BENCH_NEW_ADMIN_PASS` e `SIMUT_BENCH_SERVER_PASS`.
 4. **`SimutBenchReviewTest`:** `SIMUT_BENCH_URL`, `SIMUT_BENCH_UID`, `SIMUT_BENCH_SERVER_PASS` e `SIMUT_BENCH_ADMIN_PASS` (a nova senha do admin).
 5. **HTTPS** (imagem com `SIMUT_WEB_HTTPS`, hoje `pico_w_release`): gere o par com `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=simut-bench -addext subjectAltName=IP:<ip>`, instale com `tools/install_tls_cert.py --reboot` do [`simut`](https://github.com/angeloINTJ/simut) e rode **`SimutBenchHttpsTest`** com `SIMUT_BENCH_HTTPS_URL`, `SIMUT_BENCH_CERT`, `SIMUT_BENCH_ADMIN_PASS` e `SIMUT_BENCH_SERVER_PASS`. Para desfazer: `system https off confirm` no console serial.
 6. **NTP:** `commit_all` com `{"net":{"dns_auto":0,"dns1":"192.0.2.1","dns2":"192.0.2.2"}}` (reinicia), espere `/api/status` dizer `ntp 0` por um minuto e rode **`SimutBenchNtpTest`** (`SIMUT_BENCH_URL`, `SIMUT_BENCH_SERVER_PASS` e, em HTTPS, `SIMUT_BENCH_CERT`).
 7. **Toque:** **`SimutBenchTouchTest`** (imagem com display TFT) com `SIMUT_BENCH_URL`, `SIMUT_BENCH_ADMIN_PASS` (toca pela `/api/touch`), `SIMUT_BENCH_SERVER_PASS` e, em HTTPS, `SIMUT_BENCH_CERT`; todo commit é ensaio.
 8. **Paridade:** `SIMUT_BENCH_PASS="$(cat <arquivo com a senha do admin>)" python3 tools/bench_openapi_parity.py --url <url> [--cafile <cert>]` (a senha não vai para o histórico do shell); com `ntp 0` ela inclui o `503` de `/api/calib`.
 9. **Limites de alarme:** `system admin reset confirm` no console serial (a senha temporária sai numa linha só dela: grave a saída num arquivo `0600` e não a exiba) e **`SimutBenchAlarmLimitTest`** com `SIMUT_BENCH_URL`, `SIMUT_BENCH_ADMIN_OTP` (essa senha) e `SIMUT_BENCH_ADMIN_PASS` (a nova, que o teste define); sem `SIMUT_BENCH_ADMIN_OTP`, ele entra direto com `SIMUT_BENCH_ADMIN_PASS`. Muda limites, alarme e manutenção do primeiro slot ativo e os devolve ao fim.
-10. **Exemplo contra a placa:** os passos 1 a 8 do [README do exemplo](../examples/tomcat11-postgresql/README.md), com o Tomcat ouvindo no endereço da rede local e a conta `server`; o passo 7 aponta a telemetria da placa para ele pela API.
-11. **Restauração:** BOOTSEL, `picotool load leitura1.bin -t bin -o 0x10000000 --ser <serial>`, `picotool save -a --ser <serial>` numa releitura, `cmp` contra o backup e `picotool reboot --ser <serial>`. A restauração desfaz senhas, certificado, DNS e destino de telemetria.
 10. **Exemplo Tomcat contra a placa:** suba o exemplo como no [README dele](../examples/tomcat11-postgresql/README.md), com o conector do Tomcat num endereço que a placa alcança, `SIMUT_SERVICE_USER=server` e a senha dessa conta, e cadastre a placa em `simut_devices` (uid, IP e porta). Aponte a telemetria para ele com `commit_all` `{"sys":{"t_srv":"<IP do host>","t_port":<porta>,"t_path":"/simut/webhook/simut","a_path":""}}` (a 2ª linha precisa de `a_en` ligado) e force o envio com `POST /api/action?op=tel_sync`. Confira as leituras e o CRC no banco, mude um limite por `PUT /simut/api/devices/<uid>/sensors/<slot>/alarms` e espere-o voltar pelo webhook. Para a 2ª linha, abra e feche uma janela de manutenção (`{"alarms":{"sensors":[{"idx":<slot>,"maint":300}]}}` e depois `"maint":0`) e confira `maint_on` e `maint_off` em `simut_alarm_events`; uma mudança de limite pela API não posta `alarm_lim`. O log de acesso do Tomcat guarda as linhas num buffer: espere por elas ou leia-o depois de parar o Tomcat.
 11. **Restaurar:** BOOTSEL (ache a porta CDC pelo serial, com `udevadm info -q property -n /dev/ttyACMx`: o nome muda entre reboots), `picotool load leitura1.bin -t bin -o 0x10000000 --ser <serial>`, releitura com `picotool save -a` e `cmp` contra o backup, `picotool reboot --ser <serial>`.
 

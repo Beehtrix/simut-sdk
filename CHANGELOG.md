@@ -2,6 +2,21 @@
 
 Todas as mudanças relevantes deste repositório são registradas aqui. As versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/): enquanto a versão for 0.x, uma versão menor pode mudar a API, e esta página diz o que muda para quem chama o SDK.
 
+## [Não publicado]
+
+Compatível com o simut-pro **v3.1.0-pro**, de 2026-12-12, e ainda com a v3.0.4-pro. A API das duas versões foi comparada no código-fonte do firmware, e o contrato, o simulador, o SDK e a documentação descrevem as duas ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#compatibilidade-com-a-v310-pro-2026-12-12-host-e-simulador)). O que a v3.1.0-pro muda para um servidor: todo aparelho traz uma conta fixa `server` para ele, e a ação `perm` muda as permissões de uma conta sem refazê-la. O webhook e as demais rotas que o SDK usa não mudaram.
+
+### Para quem chama o SDK
+- **Novo: `SimutClient.setUserPermissions(id, perms)`.** Muda só as permissões de uma conta, pela ação `perm` da v3.1.0-pro: a senha, a troca pendente e o PIN ficam, e o aparelho não reinicia. Na v3.0.4-pro o aparelho recusa com `users.type`, e a `SimutRejectedException` diz que o firmware é anterior à v3.1.0-pro; lá, `updateUserPermissions` continua recriando a conta.
+- **Mudou: senha nova de 64 caracteres, ou de 64 bytes em UTF-8, é recusada** com `IllegalArgumentException`, antes de qualquer pedido, em `changeForcedPassword` e `changePassword`. Sessenta e quatro é o tamanho de um SHA-256 em hexadecimal, e o aparelho lê um campo desse tamanho como o próprio resumo. A página de login não aceitaria essa senha, e na v3.1.0-pro, por HTTPS, a troca seguinte a recusaria com a penalidade de bloqueio.
+- **A conta `server` (v3.1.0-pro).** O aparelho recusa apagá-la, dar-lhe PIN, criar outra com o nome dela e, a quem não é administrador nem ela mesma, resetar a senha dela ou mudar os bits dela. Os métodos do SDK repassam cada recusa como `SimutRejectedException`; o Javadoc de cada um diz qual. O [MANUAL §2](docs/MANUAL.md#a-conta-de-serviço-no-simut) mostra como provisioná-la: o reset pelo administrador, a senha de uso único e a troca obrigatória com `changeForcedPassword`.
+
+### Contrato, simulador e exemplo
+- **Contrato:** a ação `perm`, a conta `server`, `log_n`, o `t_port` 0 (a porta padrão do transporte) e a senha atual de 64 bytes do `login_chpass` por HTTPS, cada item com a versão do firmware. O validador passou de 50 para 53 regras, com 63 amostras positivas e 96 negativas (eram 49 e 77) e 367 mutantes, cada um pego pela regra certa (eram 330), medidos em 2026-12-12.
+- **Simulador:** `--firmware 3.1.0-pro`, o padrão, ou `--firmware 3.0.4-pro`. Na v3.1.0-pro ele traz a conta `server` e as regras dela, a ação `perm`, `log_n` (guardado como a placa o guarda: 0 até a primeira gravação) e a senha atual de 64 caracteres por HTTPS. O Docker Compose sobe um aparelho de cada versão, e `GET /_sim/state` diz qual é a de cada um.
+- **Exemplo Tomcat:** o `simut.env.example` usa a conta `server`, com a mesma senha em todos os aparelhos.
+- **Testes:** a suíte de integração Java roda contra o simulador nas duas versões e confere primeiro que ele diz a versão esperada.
+
 ## [0.1.0] — 2026-12-10
 
 Primeira versão publicada: no Maven Central (`io.github.angelointj:simut-sdk:0.1.0`) e no GitHub, com o JAR, as fontes, o Javadoc e o `SHA256SUMS`. Cada JAR vem assinado pela chave `7B15 AC1A 4822 C9CE 9370  FA39 DA33 3BAE BAC5 64BA` ([como conferir](SECURITY.md#conferir-o-que-você-baixou)).

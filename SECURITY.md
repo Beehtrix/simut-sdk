@@ -11,7 +11,7 @@
 Quem fala com quem: o front só com o backend, o backend com cada aparelho pelo SDK, e cada aparelho com o webhook do backend. A figura é desenhada a partir do código por `tools/diagramas.py`, e o CI confere que ela ainda bate com ele.
 
 1. **O navegador (React) nunca fala direto com o aparelho SIMUT.**
-   Apenas o backend Java 21 (Tomcat 11) deve manter as credenciais da conta de serviço (`perms = 7945`, ou `7433` sem renomeação ao vivo, como no [MANUAL §2](docs/MANUAL.md#criando-a-conta-de-serviço-dedicada-no-simut)) e o token `SIMUTSESS`.
+   Apenas o backend Java 21 (Tomcat 11) deve manter as credenciais da conta de serviço: a `server` do aparelho na v3.1.0-pro, ou uma criada à mão com esse nome na v3.0.4-pro, com `perms = 7945`, ou `7433` sem renomeação ao vivo, como no [MANUAL §2](docs/MANUAL.md#a-conta-de-serviço-no-simut) e o token `SIMUTSESS`.
 2. **HTTP vs. HTTPS:**
    - Em **HTTP puro**, quem enxerga a rede entre o servidor e o aparelho lê e reaproveita:
      - o hash SHA-256 da senha da conta de serviço, que vale como a senha: o `nonce` não entra no hash, então o hash capturado faz login;

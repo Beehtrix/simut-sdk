@@ -36,10 +36,10 @@ Todos os portões rodam com um JDK 21 primeiro no `PATH` e em `JAVA_HOME`, `JAVA
 
 O escopo foi definido pelo mantenedor; o [`README.md`](README.md#escopo-de-suporte) o publica com a tabela de compatibilidade.
 
-- **Firmware:** simut-pro v3.0.4-pro ou mais novo. Contrato, simulador, SDK e documentação descrevem a v3.0.4-pro em diante, sem ressalvas para firmware anterior, que não é suportado. O simulador se apresenta como a versão que reproduz (`sys.ver`).
+- **Firmware:** simut-pro v3.0.4-pro ou mais novo. Contrato, simulador, SDK e documentação descrevem a v3.0.4-pro em diante, sem ressalvas para firmware anterior, que não é suportado. O simulador reproduz cada versão suportada (`--firmware`, a mais nova por padrão) e se apresenta como ela (`sys.ver`), e o `java/build_and_test.sh` roda a suíte de integração contra cada uma.
 - **Ambiente:** um só, Ubuntu Server + Tomcat 11 + Java 21 + PostgreSQL, com o front React / TypeScript (Node.js 20+) falando só com o backend. Outro ambiente só entra depois de provado como este: exemplo que roda nele, verificação registrada em [`docs/VERIFICATION.md`](docs/VERIFICATION.md) e linha na tabela de compatibilidade.
 - **Natureza:** cortesia gratuita (MIT) para quem integra aparelhos com o simut-pro, que é de código fechado (ver §3).
-- **Versão nova do simut-pro é trabalho do SDK:** compare a API da versão nova com a anterior; atualize contrato, simulador, SDK e documentação; rode a bancada numa placa; registre a versão testada em `docs/VERIFICATION.md` e na tabela do README; publique uma versão nova do SDK com a mudança no [`CHANGELOG.md`](CHANGELOG.md). Em 0.x, uma versão menor pode mudar a API, e o CHANGELOG diz o que muda para quem chama o SDK.
+- **Versão nova do simut-pro é trabalho do SDK:** compare a API da versão nova com a anterior; atualize contrato, simulador (a versão entra no `--firmware` e no `build_and_test.sh`), SDK e documentação; rode a bancada numa placa; registre a versão testada em `docs/VERIFICATION.md` e na tabela do README; publique uma versão nova do SDK com a mudança no [`CHANGELOG.md`](CHANGELOG.md). Em 0.x, uma versão menor pode mudar a API, e o CHANGELOG diz o que muda para quem chama o SDK.
 
 ## 5. Publicar uma versão
 

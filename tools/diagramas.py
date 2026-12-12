@@ -1091,7 +1091,7 @@ FIGURAS: tuple[Figura, ...] = (
         (
             Lugar("README.md", "## Foco da integração"),
             Lugar("docs/MANUAL.md", "## 1. Visão geral e arquitetura de integração"),
-            Lugar("docs/MANUAL.md", "### Criando a conta de serviço dedicada no SIMUT"),
+            Lugar("docs/MANUAL.md", "### A conta de serviço no SIMUT"),
             Lugar("docs/MANUAL.md", "### O que o `SimutClient` e o `SimutClientRegistry` fazem internamente por você"),
             Lugar("docs/MANUAL.md", "### Fluxo de equalização via `X-SIMUT-Cfg`"),
             Lugar("docs/MANUAL.md", "### 6.1 Autenticação e troca de senha"),

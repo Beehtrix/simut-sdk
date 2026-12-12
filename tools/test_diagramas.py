@@ -137,7 +137,7 @@ LUGARES_ARQ = (
 LUGARES_LOGIN = (
     ("README.md", "## Foco da integração", "docs/images/"),
     (MANUAL, "## 1. Visão geral e arquitetura de integração", "images/"),
-    (MANUAL, "### Criando a conta de serviço dedicada no SIMUT", "images/"),
+    (MANUAL, "### A conta de serviço no SIMUT", "images/"),
     (MANUAL, "### O que o `SimutClient` e o `SimutClientRegistry` fazem internamente por você", "images/"),
     (MANUAL, "### Fluxo de equalização via `X-SIMUT-Cfg`", "images/"),
     (MANUAL, "### 6.1 Autenticação e troca de senha", "images/"),

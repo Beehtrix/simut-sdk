@@ -124,6 +124,10 @@ SimutClient simut = registry.get(uid);
 CreatedUser novo = simut.createUser("joao", SimutPermissions.PANEL_OPERATOR, "482913");
 // Entregue novo.temporaryPassword() uma única vez ao usuário
 
+// 1b. Mudar só as permissões de uma conta, mantendo senha e PIN (firmware v3.1.0-pro em diante;
+//     na v3.0.4-pro o aparelho recusa com users.type, e updateUserPermissions recria a conta)
+simut.setUserPermissions(3, SimutPermissions.PANEL_OPERATOR_LIMITS);
+
 // 2. Listar sensores (slots + limites + manutenção restante)
 List<SimutSensor> sensores = simut.listSensors();
 

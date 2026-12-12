@@ -10,7 +10,7 @@ O projeto reúne contrato de API, simulador local e biblioteca cliente para redu
 
 O `simut-sdk` é uma cortesia gratuita, sob a licença MIT, para quem integra servidores aos aparelhos SIMUT que rodam o **simut-pro**, firmware de código fechado. Este repositório não traz nem cita o código do firmware: descreve o comportamento dele.
 
-- **Firmware:** simut-pro **v3.0.4-pro ou mais novo**, na Pico W e na Pico 2 W. Firmware anterior não é suportado. Para ver a versão de um aparelho, use `client.getStatus().version()` (o campo `sys.ver` de `/api/status`), que devolve, por exemplo, `3.0.4-pro`.
+- **Firmware:** simut-pro **v3.0.4-pro ou mais novo**, na Pico W e na Pico 2 W. Firmware anterior não é suportado. Para ver a versão de um aparelho, use `client.getStatus().version()` (o campo `sys.ver` de `/api/status`), que devolve, por exemplo, `3.1.0-pro`.
 - **Ambiente:** um só, por enquanto: servidor **Ubuntu Server** com **Tomcat 11**, **Java 21** e **PostgreSQL**, e front **React / TypeScript** (Node.js 20+) que fala só com o backend. Outros ambientes podem vir depois, cada um provado como este.
 - **Evolução:** o SDK acompanha o simut-pro. Cada versão nova do firmware é conferida contra o contrato, o simulador e o SDK antes de entrar na tabela abaixo, e o que ela mudar sai numa versão nova do SDK, registrada no [`CHANGELOG.md`](CHANGELOG.md). Enquanto a versão do SDK for 0.x, uma versão menor pode mudar a API: fixe a versão exata no `pom.xml`.
 
@@ -56,7 +56,7 @@ Cada [release no GitHub](https://github.com/angeloINTJ/simut-sdk/releases) traz 
 
 ## Foco da integração
 
-- **Gestão de usuários:** criação, remoção, reset de senha (com entrega única em `creds`), máscara de permissões por bits e definição/remoção de PIN do painel respeitando a política ativa (`pin_min`, `pin_max`, `pin_kb`, `pin_alpha`).
+- **Gestão de usuários:** criação, remoção, reset de senha (com entrega única em `creds`), máscara de permissões por bits, mudança de permissões sem recriar a conta (firmware v3.1.0-pro) e definição/remoção de PIN do painel respeitando a política ativa (`pin_min`, `pin_max`, `pin_kb`, `pin_alpha`). A conta de serviço é a `server`, que a v3.1.0-pro já traz em todo aparelho ([MANUAL §2](docs/MANUAL.md#a-conta-de-serviço-no-simut)).
 - **Troca de senha:** suporte ao fluxo obrigatório (`/api/force_chpass`) e voluntário (`/api/login_chpass`), tratando automaticamente a diferença entre HTTP (SHA-256 hex em Latin-1) e HTTPS (texto puro UTF-8).
 - **Sensores, alarmes e manutenção:** leitura de slots e leituras em tempo real, renomeação segura de sensores (`name` sem alterar `hwId`, com espera de reboot e reconexão), além de edição ao vivo de limites de alarme e janelas de manutenção.
 - **Equalização Servidor ↔ Display:** uso do cabeçalho `X-SIMUT-Cfg` (CRC-32 da configuração) e da 2ª linha de alarmes para manter o estado do servidor sincronizado com o que o display exibe.

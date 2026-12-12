@@ -91,9 +91,19 @@ O ambiente suportado, com as versões que o repositório declara: o servidor, o 
 
 Outros ambientes podem vir em versões futuras do SDK; até lá, só este é testado.
 
-### Criando a conta de serviço dedicada no SIMUT
+### A conta de serviço no SIMUT
 
-Nunca reutilize a conta pessoal de um técnico nem a conta `admin` compartilhada para a integração do Tomcat. Crie no aparelho uma conta dedicada (por exemplo, `server`):
+O Tomcat entra nos aparelhos com uma conta só dele, nunca com a conta pessoal de um técnico nem com a conta `admin` compartilhada. Como essa conta nasce depende do firmware.
+
+**Na v3.1.0-pro e nas mais novas, a conta `server` já vem no aparelho.** Todo aparelho tem uma conta chamada `server`, com a máscara `7433` (`RECOMMENDED_SERVICE_ACCOUNT`) e sem PIN de painel. Ninguém a apaga nem lhe dá PIN, e nenhuma outra conta pode se chamar `server`, em qualquer combinação de maiúsculas e minúsculas. A senha de fábrica é aleatória e ninguém a conhece: quem entrega a primeira é um administrador. A exceção é um aparelho com as 32 contas ocupadas: nele a `server` não é criada, e `listUsers()` não a mostra; apague uma conta e reinicie o aparelho para ela nascer.
+
+1. O administrador abre a página **Usuários** do aparelho, toca em **Reset** na linha da `server` e aplica. O aparelho mostra uma vez uma senha de uso único de 8 caracteres. Pelo SDK, com a conta `admin`, é `resetUserPassword(id)`, com o `id` da `server` lido em `listUsers()`.
+2. Para renomear sensores ao vivo (`renameSensorsLive`), a `server` precisa também de **Calibração** (`CALIB`). Na mesma linha, o administrador toca em **Editar permissões**, marca **Calibração** e aplica: a máscara passa a `7945` (`SERVICE_ACCOUNT_WITH_CALIB`). Só um administrador muda as permissões da `server`. Pelo SDK, com a conta `admin`, é `setUserPermissions(id, SimutPermissions.SERVICE_ACCOUNT_WITH_CALIB)`.
+3. O servidor entra como `server` com a senha de uso único. A troca é obrigatória: o `login()` devolve `false`, e `changeForcedPassword(senhaNova)` a conclui. A troca também pode ser feita na página do aparelho, entrando como `server`. Guarde a senha nova na hora, porque o aparelho guarda só o resumo dela.
+
+O login compara o nome exatamente: a conta criada pelo aparelho entra como `server`, em minúsculas. Só um administrador, ou a própria `server`, reseta a senha dela; outra conta com `USER_MGR` recebe `users.id`.
+
+**Na v3.0.4-pro, crie a conta à mão, com o nome `server`.** Com a conta `admin`, crie no aparelho uma conta chamada `server` com uma das máscaras da tabela. Troque a senha temporária na hora, com `changeForcedPassword` ou pela página do aparelho, antes de pôr a conta em operação no Tomcat. O nome importa: quando o aparelho for atualizado para a v3.1.0-pro, uma conta `server` criada à mão vira a conta fixa dele e fica com a senha e as permissões que tinha. Ela perde só o PIN de painel, que a conta de serviço não usa.
 
 | Perfil | Constante Java (`SimutPermissions`) | Valor decimal / hex | Quando usar |
 |---|---|---|---|
@@ -115,9 +125,7 @@ A máscara `7945` (`SERVICE_ACCOUNT_WITH_CALIB`) combina exatamente os bits nece
 - `CALIB` (`0x0200`) — escrita em `/api/calib` (`renameSensorsLive` para DS18B20 pareados)
 - `ALARM_LIMITS` (`0x0400`) + `ALARM_BLOCK` (`0x0800`) + `MAINT` (`0x1000`) — limites de alarme, bloqueio de alarme e janela de manutenção
 
-> **Regra de subconjunto de permissões:** no SIMUT, uma conta só pode criar usuários ou alterar permissões com bits que ela própria possua (`SimutPermissions.isSubset(permsSolicitadas, permsDaContaDeServico)`). Se a conta de serviço não tiver `FILE_READ` (`0x0020`), por exemplo, ela não conseguirá criar um usuário com `FILE_READ`.
-
-Após criar a conta `server` com senha temporária, **troque a senha imediatamente** (via `changeForcedPassword` ou pela interface do aparelho) antes de colocá-la em operação contínua no Tomcat.
+> **Regra de subconjunto de permissões:** no SIMUT, uma conta só pode criar usuários ou alterar permissões com bits que ela própria possua (`SimutPermissions.isSubset(permsSolicitadas, permsDaContaDeServico)`). Se a conta de serviço não tiver `FILE_READ` (`0x0020`), por exemplo, ela não conseguirá criar um usuário com `FILE_READ`. Ao mudar as permissões de uma conta com `setUserPermissions` (v3.1.0-pro), tirar bits é livre e acrescentar segue a mesma regra; só um administrador acrescenta bits que não tem.
 
 ### HTTP vs. HTTPS
 
@@ -125,7 +133,7 @@ O `SimutClient` adapta automaticamente o formato da senha de acordo com `SimutCo
 
 - **`POST /api/login` (HTTP e HTTPS):** envia sempre `pass` = `SHA-256` hexadecimal em minúsculas dos bytes **ISO-8859-1 (Latin-1)** da senha e o `nonce` de `GET /api/login_init` em **campos separados** do formulário. O `nonce` **não** entra no hash (não há HMAC): em HTTP puro, quem capturar o tráfego pode reutilizar o hash para logar com um `nonce` novo. Use **HTTPS** ou VLAN isolada (ver [`SECURITY.md`](../SECURITY.md)). Caracteres acima de `U+00FF` (como emojis) são rejeitados antes do envio.
 - **`POST /api/force_chpass` e `POST /api/login_chpass`:**
-  - Em **HTTP** (`SimutConfig.http(...)`): envia `SHA-256` hex Latin-1. Como o firmware só recebe o hash, ele não consegue aplicar a política de força; por isso o **SDK valida a nova senha no cliente** (mínimo 8 caracteres, ao menos 1 letra e 1 dígito ASCII, todos `<= U+00FF` e, por regra do SDK, sem caracteres de controle, que nenhum teclado digita) e lança `IllegalArgumentException` antes de qualquer requisição.
+  - Em **HTTP** (`SimutConfig.http(...)`): envia `SHA-256` hex Latin-1. Como o firmware só recebe o hash, ele não consegue aplicar a política de força; por isso o **SDK valida a nova senha no cliente** (mínimo 8 caracteres, ao menos 1 letra e 1 dígito ASCII, todos `<= U+00FF` e, por regra do SDK, sem caracteres de controle, que nenhum teclado digita, e sem 64 caracteres nem 64 bytes em UTF-8, o tamanho de um SHA-256 em hexadecimal, que o aparelho lê como o próprio resumo) e lança `IllegalArgumentException` antes de qualquer requisição.
   - Em **HTTPS** (`SimutConfig.https(...)`): envia texto puro UTF-8 (a política do firmware, `passwordPolicyOk`, exige no mínimo 8 caracteres, pelo menos 1 letra e 1 dígito ASCII, e todos os caracteres `<= U+00FF`). O SDK aplica a mesma validação antes de enviar, porque no `/api/login_chpass` uma senha recusada pelo firmware ainda custa a penalidade exponencial de bloqueio do IP. Acentos (`U+0080..U+00FF`) funcionam: o firmware decodifica o UTF-8 recebido de volta para um byte Latin-1 por caractere antes do hash (`StorageManager::sha256Hex`), então o hash gravado é o mesmo que o login seguinte envia. (Conferido no código-fonte do firmware `v3.0.4-pro` e, por HTTPS, numa Pico W em 2026-12-09: a troca forçada para `senhã123`, a troca voluntária de `senhã123` para `çãoéü456x` e o login com cada uma funcionaram. Detalhes em [`VERIFICATION.md`](VERIFICATION.md).)
 
 ### Relógio sincronizado (obrigatório para `/api/calib`)
@@ -600,14 +608,28 @@ client.clearUserPin(2);
 CommitResult.IssuedCredential cred = client.resetUserPassword(2);
 String novaSenhaTemp = cred.password();
 
-// 6. Atualizar nome, permissões ou PIN (a conta é recriada e recebe NOVA senha temporária)
-//    O SDK valida antes com _dry=1: se o firmware rejeitar (ex.: users.perms fora da máscara da conta
-//    de serviço), lança SimutRejectedException SEM apagar o usuário original.
+// 6. Mudar só as permissões (firmware v3.1.0-pro em diante): a senha, a troca pendente e o PIN ficam.
+//    Uma recusa vira SimutRejectedException; na v3.0.4-pro a recusa é users.type.
+client.setUserPermissions(2, SimutPermissions.PANEL_OPERATOR);
+
+// 7. Atualizar nome, permissões ou PIN recriando a conta (o único jeito na v3.0.4-pro; a conta
+//    recebe NOVA senha temporária). O SDK valida antes com _dry=1: se o firmware rejeitar (ex.:
+//    users.perms fora da máscara da conta de serviço), lança SimutRejectedException SEM apagar o usuário original.
 CreatedUser updated = client.updateUserPermissions(2, "maria", SimutPermissions.PANEL_OPERATOR, null);
 
-// 7. Remover usuário
+// 8. Remover usuário
 client.deleteUser(2);
 ```
+
+**Quem muda as permissões de quem** (`setUserPermissions`, v3.1.0-pro), como o aparelho decide; ele recusa a conta com `users.id` e os bits com `users.perms`:
+
+| Quem pede | Pode mudar | Pode gravar |
+|---|---|---|
+| Um administrador (o `id` 0, ou uma conta com `FULL_ADMIN`) | Qualquer conta, menos o `id` 0 e a própria | Qualquer bit de `ALL_BITS`, pondo e tirando |
+| A conta `server` | Qualquer conta, menos a própria e as de administrador | Tira qualquer bit; só acrescenta bits que tem |
+| Outra conta com `USER_MGR` | Só contas com todos os bits dentro dos dela; nunca o administrador, a `server` nem a própria | Tira qualquer bit; só acrescenta bits que tem |
+
+**A conta `server` na v3.1.0-pro:** `deleteUser` e `setUserPin` sobre ela recebem `users.id` de qualquer conta; `resetUserPassword`, de quem não é administrador nem ela mesma; `createUser("server", ...)`, em qualquer caixa, recebe `users.name`; e `updateUserPermissions` sobre ela para no ensaio `_dry=1` com `users.id`, sem tocar na conta.
 
 **Nomes de conta** (`createUser` e `updateUserPermissions`): o SDK aplica as regras do firmware (`isValidName(nome, 15)`: 1 a 15 bytes UTF-8 depois do *trim* por `isspace`, sem caracteres de controle, sem `"` nem `\`, sem surrogate solto) e recusa também `]` e `}` com `IllegalArgumentException`, antes de qualquer requisição. Motivo: o leitor de `users.actions` do firmware (`v3.0.4-pro`) encerra o array no primeiro `]` e cada ação na primeira `}`, mesmo dentro de uma string. Em `updateUserPermissions` (um `del` seguido de um `add`), um `]` no nome faria o `add` sumir sem aparecer em `rejected`: a conta seria apagada e não recriada, e nem o ensaio `_dry=1` perceberia, porque usa o mesmo leitor.
 
@@ -779,10 +801,13 @@ Onde o webhook devolve erro e onde não: as recusas com o status e o código, o 
 **Com Python 3 diretamente (porta `18081`):**
 
 ```bash
-python3 simulator/simut_sim.py --port 18081
+python3 simulator/simut_sim.py --port 18081                        # firmware v3.1.0-pro
+python3 simulator/simut_sim.py --port 18082 --firmware 3.0.4-pro   # a versão anterior suportada
 ```
 
-**Ou com Docker Compose (dois aparelhos simultâneos em `:18081` e `:18082`):**
+O simulador reproduz a v3.1.0-pro por padrão e a v3.0.4-pro com `--firmware 3.0.4-pro`. O que muda entre as duas está no [README do simulador](../simulator/README.md#o-que-a-v310-pro-muda).
+
+**Ou com Docker Compose (dois aparelhos simultâneos, `:18081` na v3.1.0-pro e `:18082` na v3.0.4-pro):**
 
 ```bash
 docker compose -f simulator/docker-compose.yml up -d
@@ -802,8 +827,9 @@ O login do `SimutClient` no aparelho: o `nonce` e o serial, o SHA-256 da senha, 
 |---|---|---|---|
 | `admin` | `admin1234` | `65535` (`FULL_ADMIN`) | Administrador completo; o PIN do painel, `1234`, pede troca |
 | `servidor` | `servidor1234` | `7945` (`SERVICE_ACCOUNT_WITH_CALIB`) | Conta de serviço pronta para o backend |
+| `server` | Desconhecida | `7433` (`RECOMMENDED_SERVICE_ACCOUNT`) | Só na v3.1.0-pro: a conta fixa do aparelho, como num aparelho real. Para usá-la, siga o [§2](#a-conta-de-serviço-no-simut): o `admin` faz o reset, e a `server` troca a senha de uso único |
 
-Nenhuma das duas pede troca de senha. Para outras senhas, use `--admin-pass` e `--service-pass` (ou `SIMUT_ADMIN_PASS` e `SIMUT_SERVICE_PASS`, como no `docker-compose.yml`).
+Nem `admin` nem `servidor` pedem troca de senha. Para outras senhas, use `--admin-pass` e `--service-pass` (ou `SIMUT_ADMIN_PASS` e `SIMUT_SERVICE_PASS`, como no `docker-compose.yml`).
 
 ### Rotas de simulação e injeção de falhas (`/_sim/*`)
 
@@ -875,8 +901,8 @@ Os portões executam, um por linha no resumo e todos mesmo que um falhe: (0) lin
 
 O ambiente que o checklist confere, de ponta a ponta: o front, o backend no Tomcat, os aparelhos e o PostgreSQL. A figura é desenhada a partir do código por `tools/diagramas.py`, e o CI confere que ela ainda bate com ele.
 
-- [ ] Conta de serviço exclusiva criada no aparelho com máscara `7945` (`SERVICE_ACCOUNT_WITH_CALIB`).
-- [ ] Senha temporária da conta de serviço já trocada (`force_chpass` concluído).
+- [ ] Conta de serviço própria do servidor: a `server` do aparelho (v3.1.0-pro) ou uma conta criada à mão com esse nome (v3.0.4-pro), com a máscara `7945` (`SERVICE_ACCOUNT_WITH_CALIB`), ou `7433` sem renomeação ao vivo ([§2](#a-conta-de-serviço-no-simut)).
+- [ ] Senha de uso único (reset) ou temporária da conta de serviço já trocada (`changeForcedPassword` concluído) e guardada só no servidor.
 - [ ] Credenciais injetadas via variáveis de ambiente ou cofre do Tomcat (nunca hardcoded no código ou no React).
 - [ ] `SimutClientRegistry` instanciado como singleton no `ServletContextListener` com `Executors.newVirtualThreadPerTaskExecutor()` e encerrado com `registry.close()`.
 - [ ] Endpoint receptor de telemetria/alarme lendo `X-SIMUT-Cfg` e chamando `syncIfConfigChangedAsync(...)` para equalizar o PostgreSQL.

@@ -1,6 +1,6 @@
 # Verificação (`VERIFICATION.md`)
 
-**Classificação:** Living · **Última atualização:** 2026-12-10
+**Classificação:** Living · **Última atualização:** 2026-12-12
 
 Este documento registra apenas o que foi **efetivamente executado e medido**, separando explicitamente o que rodou no **simulador local** do que rodou em **hardware físico SIMUT**.
 
@@ -10,6 +10,7 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 
 | Ambiente | Estado | Observação |
 |---|---|---|
+| **Compatibilidade com a v3.1.0-pro** (ramo `compat/simut-pro-3.1.0`) | **APROVADO no simulador em 2026-12-12; placa pendente** | Contrato, simulador e SDK descrevem a v3.1.0-pro e a v3.0.4-pro, e a suíte de integração Java passa contra o simulador nas duas; nenhuma placa rodou a v3.1.0-pro com o SDK ([detalhes](#compatibilidade-com-a-v310-pro-2026-12-12-host-e-simulador)) |
 | **CI no GitHub (`ci.yml`)** | **APROVADO em 2026-12-10** | 11/11 portões no `7d5f2be`, nenhum pulado, em 5 min 56 s; a checagem `ci_local` passou a ser obrigatória na `main` ([detalhes](#publicação-da-010-2026-12-10)) |
 | **Release 0.1.0** | **PUBLICADA em 2026-12-10** | No Maven Central (`io.github.angelointj:simut-sdk:0.1.0`, servida a partir das 18:58:18Z) e no GitHub: os JARs são os mesmos bytes nos dois, as assinaturas conferem com a chave baixada do servidor de chaves, e um projeto novo baixa, compila e roda ([detalhes](#publicação-da-010-2026-12-10)) |
 | **Pipeline local (`python3 tools/ci_local.py`)** | **APROVADO** | 11/11 portões com o JDK 21.0.13.1 primeiro no `PATH`, antes de cada commit do ramo `release/0.1.0` em 2026-12-10, de `cf7fb0a` a `a0ed18e` (8 execuções): de 3 min 36 s a 4 min 23 s por execução, o aumento quase todo no portão 8 (de 5,2 s a 51,6 s), com os controles das figuras ([detalhes](#figuras-desenhadas-pelo-código-2026-12-10-host)). O teste `s16` do laboratório falhou uma vez em quatro execuções da suíte em 2026-12-09, com os scripts inalterados, e segue sem causa conhecida; nas 8 execuções de 2026-12-10, passou |
@@ -24,6 +25,7 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 
 ### O que ainda não rodou
 
+- **A v3.1.0-pro numa placa:** a conta `server`, a ação `perm` e o `log_n` foram conferidos no código-fonte do firmware e no simulador, não numa placa ([detalhes](#compatibilidade-com-a-v310-pro-2026-12-12-host-e-simulador)).
 - **O exemplo Tomcat 11 + PostgreSQL no pacote `tomcat11` do Ubuntu:** os arneses usam o tarball da Apache ([detalhes](#exemplo-tomcat-11--postgresql-2026-12-09-host-e-simulador)).
 - **A Pico 2 W:** a última bancada nela foi em 2026-12-08, antes das três revisões e da preparação da 0.1.0.
 - **As correções da revisão de 2026-12-10, uma a uma, na placa:** o prazo e o teto das respostas, o fechamento em paralelo, a recusa de redirecionamento e a recusa de um serial diferente foram provados contra aparelhos falsos ([detalhes](#preparação-da-010-2026-12-10-host)). Na placa rodou o caminho feliz: as suítes e o exemplo rodaram com elas no código, e o exemplo, que cadastra a placa pelo serial, entrou com a conferência ligada.
@@ -31,6 +33,65 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 - **Queda de 30 ms com outro cliente esperando** (`REVIEW 5b`): nenhuma execução na placa reproduziu a corrida; nas três de 2026-12-10, 40 de 40 POSTs puros e 40 de 40 pelo SDK passaram, sem erro do segundo cliente. O reenvio nesse caminho segue provado só no servidor de teste; a queda por ociosidade (5 s), essa sim, foi reproduzida na placa, por HTTP e por HTTPS.
 - **O toque por HTTPS:** o `SimutBenchTouchTest` só rodou por HTTP.
 - **A verificação criptográfica das atestações:** a API devolve uma atestação para cada JAR da 0.1.0, mas o `gh attestation verify` do [`SECURITY.md`](../SECURITY.md#conferir-o-que-você-baixou) não rodou: o `gh` desta máquina (2.46.0) não tem o comando `attestation`.
+
+## Compatibilidade com a v3.1.0-pro (2026-12-12, host e simulador)
+
+O ramo `compat/simut-pro-3.1.0` acompanha o simut-pro v3.1.0-pro, de 2026-12-12, sem deixar a v3.0.4-pro. Tudo abaixo rodou no host e no simulador. **Nenhuma placa rodou a v3.1.0-pro com o SDK.**
+
+- **A API das duas versões, comparada no código-fonte do firmware.** Do código, foram lidos o `commit_all` (seções `users` e `sys`), o `GET /api/config`, o `login_chpass`, a telemetria e a leitura do log de eventos. Dos documentos, a integração com o servidor, a API e a autorização. O que muda para um servidor:
+  - **A conta fixa `server`:**
+    - nasce com `7433`, senha aleatória, troca obrigatória e sem PIN;
+    - uma conta `server` feita à mão é adotada e perde o PIN;
+    - o aparelho recusa `del` e `pin` sobre ela a qualquer conta;
+    - `reset` só vale para um administrador ou para ela mesma;
+    - `add` com esse nome é recusado.
+  - **A ação `perm`**, com a regra de quem muda quem.
+  - **O `log_n`**, de 2 a 64, em `GET /api/config` e em `commit_all`. Fica num byte que só a gravação escreve: até a primeira gravação ele é 0, lido como 6, então gravar 6 num aparelho novo reinicia a placa uma vez. O simulador guardava 6 desde o início e só passou a reproduzir esse byte depois que a releitura do código-fonte achou a diferença.
+  - **O `t_port`:** 0 ou vazio passa a valer a porta padrão do transporte.
+  - **A senha atual de 64 bytes** do `login_chpass` por HTTPS passa a ser lida como o resumo.
+- **O que não muda:** o corpo e os cabeçalhos do webhook, o formato de `/api/logs` e as demais rotas que o SDK usa. O teto de 16 ações por pedido `users` já valia na v3.0.4-pro.
+- **SDK:**
+  - `setUserPermissions`;
+  - a recusa de senha nova com 64 caracteres ou 64 bytes em UTF-8;
+  - o Javadoc das recusas da conta `server`.
+  - **Testes:**
+    - 3 casos novos de comportamento contra o aparelho falso e 1 caso novo no teste unitário de senha;
+    - 10 mutantes do SDK, cada um pego por um teste:
+      - sem a regra dos 64 caracteres, sem a dos 64 bytes e sem as duas;
+      - sem a explicação do `users.type` ou com a frase ambígua da primeira versão;
+      - com o tipo da ação errado e com a recusa ignorada;
+      - com `_dry`, `_nosave` ou `_reboot` no commit.
+- **Simulador:**
+  - `--firmware`, com a v3.1.0-pro como padrão;
+  - a suíte foi de 66 para 77 testes;
+  - 31 mutantes das regras novas, cada um pego por um teste. Um mutante equivalente, uma condição que dava o mesmo resultado na v3.0.4-pro, foi trocado por um que muda o comportamento.
+- **Contrato:**
+  - 63 amostras positivas e 96 negativas, antes 49 e 77;
+  - 53 regras, antes 50;
+  - 367 mutantes, cada um pego pela regra certa (antes 330), e 23 controles.
+  - As amostras da v3.1.0-pro foram escritas a partir do código-fonte do firmware, sem captura numa placa.
+- **Integração Java:**
+  - o `build_and_test.sh` roda a suíte contra o simulador nas duas versões;
+  - a suíte confere primeiro que o simulador diz a versão esperada: com o simulador na v3.0.4-pro e a suíte esperando a v3.1.0-pro, ela reprova nessa checagem (`The simulator must run as 3.1.0-pro, got 3.0.4-pro`);
+  - na v3.1.0-pro, o teste novo percorre o provisionamento do MANUAL §2 pelo SDK:
+    1. as recusas que protegem a `server`;
+    2. o administrador dá `CALIB` e faz o reset;
+    3. a `server` entra com a senha de uso único e conclui a troca;
+    4. a `server` muda os bits de uma conta, que mantém a senha, a troca pendente e o PIN.
+
+- **Revisão de contexto limpo, em duas partes (2026-12-12):** uma do simulador e do contrato, outra do SDK e da documentação. As duas voltaram com ressalvas e sem nada bloqueante. Corrigido depois:
+  - **Frase da exceção:** a de `setUserPermissions` dava para ler ao contrário.
+  - **Teste que não mordia:** o do `perm` não via `_dry`, `_nosave` nem `_reboot` no commit (o mutante sobrevivia).
+  - **Regras sem teste:**
+    - o administrador por bits fora da posição 0;
+    - o bit que a conta já tinha e quem chama não tem;
+    - a sessão que termina quando a conta reseta a própria senha.
+  - **Textos que generalizavam:**
+    - "toda rota responde `409`", quando há rotas isentas;
+    - "a seção `sys` só aplica", quando a v3.1.0-pro também aplica `log_n`;
+    - "só põe os bits que tem", quando manter um bit que a conta já tinha vale.
+  - **Simulador:** um `SIMUT_FIRMWARE` inválido saía como erro sem tratamento.
+  - **Datas e contagens:** saíram as que só o repositório fechado confere.
 
 ## Publicação da 0.1.0 (2026-12-10)
 

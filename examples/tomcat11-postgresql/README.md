@@ -178,7 +178,7 @@ EnvironmentFile=/etc/simut/simut.env
 | `CATALINA_OPTS` | Tomcat | Liga o `EnvironmentPropertySource`, que troca cada `${NOME}` do `META-INF/context.xml` pela variável de mesmo nome. Sem ele, o pool tenta conectar em `${SIMUT_DB_URL}`, literalmente |
 | `SIMUT_DB_URL` | `context.xml` | `jdbc:postgresql://127.0.0.1:5432/simut` |
 | `SIMUT_DB_USER` e `SIMUT_DB_PASSWORD` | `context.xml` | O papel do passo 3 |
-| `SIMUT_SERVICE_USER` e `SIMUT_SERVICE_PASSWORD` | `SimutBootstrap` | A conta de serviço criada nos aparelhos, com a máscara `7945` ([MANUAL §2](../../docs/MANUAL.md#criando-a-conta-de-serviço-dedicada-no-simut)) |
+| `SIMUT_SERVICE_USER` e `SIMUT_SERVICE_PASSWORD` | `SimutBootstrap` | A conta de serviço dos aparelhos, `server`, com a mesma senha em todos ([MANUAL §2](../../docs/MANUAL.md#a-conta-de-serviço-no-simut)). Na v3.1.0-pro ela já vem no aparelho: o administrador faz o reset dela e dá a **Calibração** (máscara `7945`), e quem a provisiona entra com a senha de uso único e a troca pela senha comum, na página do aparelho ou com `changeForcedPassword`. Na v3.0.4-pro, crie-a à mão com a máscara `7945` e troque a senha temporária |
 | `SIMUT_API_TOKEN` | `ApiAccessFilter` | O segredo que abre a API do front, com 32 caracteres ou mais: gere com `openssl rand -hex 32`. Sem ele, a API responde `503` e o webhook segue funcionando |
 
 As senhas e o token chegam ao Tomcat pelo ambiente, nunca pela linha de comando que o `ps` mostra (o `run_e2e.py` confere isso). Faltando uma das cinco primeiras, o deploy falha com `Configuração ausente: defina ...`, dizendo quais; faltando o token, a aplicação sobe com a API do front fechada e avisa no log.
@@ -272,7 +272,7 @@ curl -s -X POST http://127.0.0.1:8080/simut/webhook/simut \
   -d '[{"ts":1765300000,"tSTM0001":21.53,"tSTH0001":22.10,"uSTH0001":48.2}]'
 ```
 
-A conta de serviço do simulador é `servidor` / `servidor1234`: ponha esses valores em `SIMUT_SERVICE_USER` e `SIMUT_SERVICE_PASSWORD` no `/etc/simut/simut.env` e reinicie o Tomcat. Para simular um operador mudando limites no display, use `/_sim/panel_edit` ([MANUAL §8](../../docs/MANUAL.md#rotas-de-simulação-e-injeção-de-falhas-_sim)): o simulador posta o evento `alarm_lim` no webhook de alarmes, e o banco se atualiza.
+A conta de serviço do simulador é `servidor` / `servidor1234`, já com a senha trocada. A `server` também existe nele, como num aparelho v3.1.0-pro, com a senha desconhecida até o reset ([`simulator/README.md`](../../simulator/README.md)). Ponha `servidor` e `servidor1234` em `SIMUT_SERVICE_USER` e `SIMUT_SERVICE_PASSWORD` no `/etc/simut/simut.env` e reinicie o Tomcat. Para simular um operador mudando limites no display, use `/_sim/panel_edit` ([MANUAL §8](../../docs/MANUAL.md#rotas-de-simulação-e-injeção-de-falhas-_sim)): o simulador posta o evento `alarm_lim` no webhook de alarmes, e o banco se atualiza.
 
 ## A API para o front React
 

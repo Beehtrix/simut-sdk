@@ -96,9 +96,9 @@ Na pasta com os arquivos baixados da release:
 
 ```bash
 gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 7B15AC1A4822C9CE9370FA39DA333BAEBAC564BA
-gpg --verify simut-sdk-0.1.0.jar.asc simut-sdk-0.1.0.jar
+gpg --verify simut-sdk-0.2.0.jar.asc simut-sdk-0.2.0.jar
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify simut-sdk-0.1.0.jar --repo angeloINTJ/simut-sdk
+gh attestation verify simut-sdk-0.2.0.jar --repo angeloINTJ/simut-sdk
 ```
 
 - **`gpg --verify`:** tem de dizer `Good signature` e mostrar a impressão digital acima. O aviso de que a chave não está certificada por uma assinatura confiável só quer dizer que você não a assinou no seu chaveiro: quem prova a origem é a impressão digital.

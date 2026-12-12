@@ -2,7 +2,9 @@
 
 Todas as mudanças relevantes deste repositório são registradas aqui. As versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/): enquanto a versão for 0.x, uma versão menor pode mudar a API, e esta página diz o que muda para quem chama o SDK.
 
-## [Não publicado]
+## [0.2.0] — 2026-12-12
+
+No Maven Central (`io.github.angelointj:simut-sdk:0.2.0`) e no GitHub, com o JAR, as fontes, o Javadoc e o `SHA256SUMS`, cada JAR assinado pela mesma chave da 0.1.0 ([como conferir](SECURITY.md#conferir-o-que-você-baixou)). Em 0.x uma versão menor pode mudar a API: o que muda para quem chama o SDK está abaixo, e nada do que existia na 0.1.0 saiu.
 
 Compatível com o simut-pro **v3.1.0-pro**, de 2026-12-12, e ainda com a v3.0.4-pro. A API das duas versões foi comparada no código-fonte do firmware, e o contrato, o simulador, o SDK e a documentação descrevem as duas ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#compatibilidade-com-a-v310-pro-2026-12-12-host-e-simulador)). O que a v3.1.0-pro muda para um servidor: todo aparelho traz uma conta fixa `server` para ele, e a ação `perm` muda as permissões de uma conta sem refazê-la. O webhook e as demais rotas que o SDK usa não mudaram.
 
@@ -17,6 +19,10 @@ Compatível com o simut-pro **v3.1.0-pro**, de 2026-12-12, e ainda com a v3.0.4-
 - **Exemplo Tomcat:** o `simut.env.example` usa a conta `server`, com a mesma senha em todos os aparelhos. O passo 7 do README desliga o TLS da telemetria (`"t_transport":0,"t_sec":false`), porque o conector do exemplo é HTTP simples: um aparelho com TLS ligado abria TLS com o Tomcat, que respondia `400`, e nada chegava. O `run_e2e.py` ganhou `--firmware`.
 - **Testes:** a suíte de integração Java roda contra o simulador nas duas versões e confere primeiro que ele diz a versão esperada.
 - **Bancada (2026-12-12):** na Pico W com a v3.1.0-pro, as suítes de bancada passaram por HTTP e por HTTPS, com um passo novo para `setUserPermissions` e as recusas da conta `server`, e a flash foi restaurada byte a byte. Contra a mesma placa, o exemplo Tomcat passou 13 de 13, e o `run_e2e.py` com o simulador passou 155 de 155 na v3.1.0-pro e 78 de 78 na v3.0.4-pro. A placa confirmou o reinício do primeiro `log_n`, o `t_port` 0 e a senha atual de 64 caracteres aceita como resumo por HTTPS ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)).
+
+### Conhecido
+- **A bancada da 0.2.0 não rodou inteira na Pico 2 W.** A Pico 2 W da bancada passou a verificação inteira na v3.1.0-pro, inclusive o provisionamento da `server` pelo SDK. Nas suítes seguintes, o watchdog do firmware reiniciou a placa sob os pedidos da bancada (`HW WATCHDOG: Core 0 loop stalled`, com `C0=[HIST_SAMPLE] C1=[DISPLAY]`). Com um login e uma leitura de `/api/status` a cada 5 s, o `uptime` voltou a zero 2 vezes em 4 minutos; sem pedidos, a placa ficou 223 s no ar. As outras suítes caíram no meio, e o mantenedor decidiu publicar sem a Pico 2 W ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#medições-na-bancada-física-2026-12-12-pico-2-w-v310-pro-interrompida)).
+- **Um aparelho que reinicia** derruba a chamada em andamento (tempo esgotado, ou conexão recusada enquanto ele volta), e o SDK repassa isso como `SimutException`. A chamada seguinte entra de novo sozinha. A bancada não mediu, numa placa, um backend sob reinícios assim.
 
 ## [0.1.0] — 2026-12-10
 

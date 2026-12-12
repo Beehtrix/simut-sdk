@@ -6,7 +6,7 @@ Este documento registra apenas o que foi **efetivamente executado e medido**, se
 
 Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o firmware fechado e ficou guardado pelo mantenedor, fora do repositório público. O histórico público recomeça num commit só, com os mesmos arquivos do último commit daquele histórico.
 
-## Status geral (2026-12-10)
+## Status geral (2026-12-12)
 
 | Ambiente | Estado | Observação |
 |---|---|---|
@@ -15,7 +15,7 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 | **Release 0.1.0** | **PUBLICADA em 2026-12-10** | No Maven Central (`io.github.angelointj:simut-sdk:0.1.0`, servida a partir das 18:58:18Z) e no GitHub: os JARs são os mesmos bytes nos dois, as assinaturas conferem com a chave baixada do servidor de chaves, e um projeto novo baixa, compila e roda ([detalhes](#publicação-da-010-2026-12-10)) |
 | **Pipeline local (`python3 tools/ci_local.py`)** | **APROVADO** | 11/11 portões com o JDK 21.0.13.1 primeiro no `PATH`, antes de cada commit do ramo `release/0.1.0` em 2026-12-10, de `cf7fb0a` a `a0ed18e` (8 execuções): de 3 min 36 s a 4 min 23 s por execução, o aumento quase todo no portão 8 (de 5,2 s a 51,6 s), com os controles das figuras ([detalhes](#figuras-desenhadas-pelo-código-2026-12-10-host)). O teste `s16` do laboratório falhou uma vez em quatro execuções da suíte em 2026-12-09, com os scripts inalterados, e segue sem causa conhecida; nas 8 execuções de 2026-12-10, passou |
 | **Bancada física (Pico W `E6642815E34C1824`)** | **APROVADO em 2026-12-10** | Firmware `3.0.4-pro` (`release`) em `192.168.3.24:8080`, com o código da 0.1.0 (o de `670e47a`): verificação, revisão (o 5b não foi exercitado), limites de alarme 9 de 9, toque, NTP, a suíte HTTPS, a paridade do contrato por HTTP e por HTTPS e o exemplo Tomcat contra a placa, 13 de 13 ([detalhes](#medições-na-bancada-física-2026-12-10-pico-w-candidata-010)); flash restaurada byte a byte. As sessões de 2026-12-09 estão mais abaixo |
-| **Bancada física (Pico 2 W `6A73539D612923CA`)** | APROVADO em 2026-12-08, antes da revisão | Firmware `3.0.4-pro` (`releasetwo`) em `http://192.168.3.33:8080`, flash restaurada byte a byte |
+| **Bancada física (Pico 2 W `6A73539D612923CA`)** | **INTERROMPIDA em 2026-12-12, na v3.1.0-pro**; APROVADO em 2026-12-08 na v3.0.4-pro, antes da revisão | Em 2026-12-12 a verificação passou inteira, e as outras suítes caíram com os reinícios do watchdog do firmware sob os pedidos da bancada. A placa ficou na v3.1.0-pro, sem restauração, porque a USB caiu; a cópia da flash ficou com o mantenedor ([detalhes](#medições-na-bancada-física-2026-12-12-pico-2-w-v310-pro-interrompida)) |
 | **Exemplo Tomcat 11 + PostgreSQL** | **APROVADO em 2026-12-12** | `run_e2e.py` com o simulador na v3.1.0-pro: 155/155 checagens no Tomcat 11.0.30 com JDK 21.0.13.1, PostgreSQL 16.16 e 18.7, com três ciclos de undeploy e redeploy em cada; na v3.0.4-pro, 78/78 com o PostgreSQL 18.7. Contra a Pico W com a v3.1.0-pro, 13 de 13 ([detalhes](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)); com a v3.0.4-pro, 13 de 13 em 2026-12-10 ([detalhes](#medições-na-bancada-física-2026-12-10-pico-w-candidata-010)) |
 | **Figuras da documentação** | **APROVADO em 2026-12-10** | Quatro figuras desenhadas por `tools/diagramas.py` a partir do código, em 70 lugares de 8 documentos; o portão 8 refaz cada uma, compara o texto e confere cada lugar ([detalhes](#figuras-desenhadas-pelo-código-2026-12-10-host)) |
 | **Build Maven** | **APROVADO** | Maven 3.9.16 com o JDK 21.0.13.1 do ambiente suportado (2026-12-09, offline, 3 s) e com o JDK 17.0.21.1 (`de7712d`), cada um apontado por `JAVA_HOME`; o `pom.xml` usa as flags do CI |
@@ -25,9 +25,8 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 
 ### O que ainda não rodou
 
-- **A v3.1.0-pro na Pico 2 W:** a bancada de 2026-12-12, com o exemplo, rodou na Pico W ([detalhes](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)).
+- **A bancada completa na Pico 2 W:** a última foi em 2026-12-08, na v3.0.4-pro, antes das três revisões e da preparação da 0.1.0. Em 2026-12-12, na v3.1.0-pro, só a verificação passou: o watchdog do firmware reiniciou a placa sob os pedidos das outras suítes, e o mantenedor decidiu publicar a 0.2.0 sem elas ([detalhes](#medições-na-bancada-física-2026-12-12-pico-2-w-v310-pro-interrompida)). A bancada completa da v3.1.0-pro, com o exemplo, rodou na Pico W ([detalhes](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)).
 - **O exemplo Tomcat 11 + PostgreSQL no pacote `tomcat11` do Ubuntu:** os arneses usam o tarball da Apache ([detalhes](#exemplo-tomcat-11--postgresql-2026-12-09-host-e-simulador)).
-- **A Pico 2 W:** a última bancada nela foi em 2026-12-08, antes das três revisões e da preparação da 0.1.0.
 - **As correções da revisão de 2026-12-10, uma a uma, na placa:** o prazo e o teto das respostas, o fechamento em paralelo, a recusa de redirecionamento e a recusa de um serial diferente foram provados contra aparelhos falsos ([detalhes](#preparação-da-010-2026-12-10-host)). Na placa rodou o caminho feliz: as suítes e o exemplo rodaram com elas no código, e o exemplo, que cadastra a placa pelo serial, entrou com a conferência ligada.
 - **As correções da segunda e da terceira revisão e da revisão do ramo (2026-12-09), uma a uma, na placa, fora os limites de alarme:** provadas contra o simulador, aparelhos falsos e o código-fonte do firmware ([segunda](#segunda-revisão-2026-12-09-host-e-simulador), [terceira](#terceira-revisão-2026-12-09-host-e-simulador)); na placa rodaram as suítes de bancada, por último com o código da 0.1.0 ([detalhes](#medições-na-bancada-física-2026-12-10-pico-w-candidata-010)). Os limites de alarme foram medidos na placa um a um ([detalhes](#medições-na-bancada-física-2026-12-09-pico-w-limites-de-alarme)).
 - **Queda de 30 ms com outro cliente esperando** (`REVIEW 5b`): nenhuma execução na placa reproduziu a corrida; nas três de 2026-12-10, 40 de 40 POSTs puros e 40 de 40 pelo SDK passaram, sem erro do segundo cliente. O reenvio nesse caminho segue provado só no servidor de teste; a queda por ociosidade (5 s), essa sim, foi reproduzida na placa, por HTTP e por HTTPS.
@@ -173,7 +172,34 @@ O ramo `compat/simut-pro-3.1.0` acompanha o simut-pro v3.1.0-pro, de 2026-12-12,
   - A primeira rodada deu 153 de 155: a checagem de equalização esperava 2 contas, e a v3.1.0-pro tem também a `server`.
   - O arnês agora espera as contas da versão que o simulador diz reproduzir e ganhou `--firmware`.
   - Depois disso, 155 de 155 na v3.1.0-pro, com o PostgreSQL 16.16 e 18.7, e 78 de 78 na v3.0.4-pro, com o 18.7.
-- **O que não rodou:** a Pico 2 W.
+- **O que não rodou:** a bancada completa na Pico 2 W ([a tentativa](#medições-na-bancada-física-2026-12-12-pico-2-w-v310-pro-interrompida)).
+
+## Medições na bancada física (2026-12-12, Pico 2 W, v3.1.0-pro, interrompida)
+
+- **Placa:** a Pico 2 W da bancada (`6A73539D612923CA`, nome `simuttft`), em `192.168.3.33:8080`, trocada pelo mantenedor na mesma tarde e ligada à USB a pedido da bancada. A outra Pico da bancada não foi tocada.
+- **Imagem:** a `pico2_w_release` da tag `v3.1.0-pro`, compilada num clone separado do firmware. O `.bin` tem 1.038.300 B, o tamanho que as notas do firmware registram para essa imagem, e a imagem se apresenta como `env=releasetwo`.
+- **Cópia e gravação:**
+  - duas leituras da flash (4.194.304 B) idênticas, SHA-256 `30968bddd92d283ee53f343df9ba9947a4376a43ff1a41194a7573084c6c5ca6`;
+  - a placa tem tabela de partições, com programa nas partições A e B;
+  - a imagem foi gravada só na A, com `picotool load -v -x -p 0`, o caminho que o firmware documenta para uma placa que já tem a tabela; a gravação foi verificada;
+  - a placa voltou em 21,3 s, e `/api/status` disse `ver` `3.1.0-pro`, `env` `releasetwo` e `slot` `A`.
+- **`SimutBenchVerificationTest`:** passos 1 a 6b aprovados, com o CRC de configuração `9BD644F8` no início, o provisionamento da `server` pelo SDK (passo 1) e o passo 2b. A `server` ficou na posição 2.
+- **`SimutBenchReviewTest`:** os passos 1 a 4 passaram (no 4, 28 ms depois do ensaio com `reboot:true`, contra 403 ms com login). No passo 5a, a conexão ociosa ficou 30 s sem fechar, e o teste parou. É o que se vê quando a placa reinicia no meio da espera: a conexão morre sem aviso.
+- **`SimutBenchAlarmLimitTest`:** não começou: a placa estava fora do ar (conexão recusada em `/api/login_init`).
+- **O watchdog do firmware:**
+  - **Com pedidos, a cada 5 s:** durante 4 minutos, com um login e uma leitura de `/api/status` a cada 5 s, o `uptime` voltou a zero 2 vezes, e o console mostrou 3 partidas pelo watchdog, todas com a mesma assinatura:
+    `System boot: HW WATCHDOG: Core 0 loop stalled (no feed in WDT window). C0=[HIST_SAMPLE] C1=[DISPLAY] … hp=740 (227)`
+    As três vieram aos 30.173 ms, 54.971 ms e 71.123 ms de `uptime`.
+  - **Sem nenhum pedido:** só lendo o console, a placa ficou 223 s no ar, passando por mais de três amostras do histórico (`h_int` 1 min).
+  - **Uso da placa:** o sistema de arquivos estava em 19,6 % (204.800 de 1.044.480 B), longe dos 86 % em que a amostra apaga histórico antigo, e havia 279.980 B livres de memória.
+  - **O que é:** um reinício do próprio firmware: o watchdog dele reinicia a placa quando o laço do Core 0 para de alimentá-lo, e o console diz em que tarefa cada núcleo estava. Os pedidos eram comuns (login e `/api/status`) e vieram de um cliente só, e os reinícios foram frequentes o bastante para derrubar as suítes.
+  - **O que não se sabe:** se o firmware anterior da placa fazia o mesmo. A comparação ficou por fazer, porque a USB caiu.
+- **Decisão:** o mantenedor decidiu publicar a 0.2.0 sem a bancada na Pico 2 W (2026-12-12). O SDK não pode evitar esse reinício. O que ele faz diante dele está no CHANGELOG da 0.2.0, em "Conhecido".
+- **Estado em que a placa ficou:**
+  - a USB caiu antes da restauração, e a placa continuou rodando a v3.1.0-pro na partição A, com as senhas da bancada no `admin` e na `server`;
+  - a cópia da flash e essas duas senhas ficaram com o mantenedor, fora do repositório, junto com os comandos para restaurar a placa;
+  - a releitura da cópia guardada saiu com o mesmo SHA-256 da original.
+- **Segredos:** as senhas ficaram em arquivos `0600` e chegaram aos testes por variável de ambiente. A varredura dos 14 arquivos da sessão, com a captura do console, não achou nenhuma; o controle positivo achou a plantada.
 
 ## Publicação da 0.1.0 (2026-12-10)
 

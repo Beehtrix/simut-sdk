@@ -12,7 +12,7 @@ Do Maven Central, no `pom.xml` do seu backend:
 <dependency>
     <groupId>io.github.angelointj</groupId>
     <artifactId>simut-sdk</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
@@ -62,7 +62,7 @@ O Maven precisa de um JDK completo, com `javac`: o do ambiente suportado é o 21
 ```bash
 bash java/build_and_test.sh
 ```
-Gera `java/target/simut-sdk-0.1.0.jar`, sobe o [`simulator/simut_sim.py`](../simulator/simut_sim.py) e executa a suíte de integração completa.
+Gera `java/target/simut-sdk-0.2.0.jar`, sobe o [`simulator/simut_sim.py`](../simulator/simut_sim.py) e executa a suíte de integração completa.
 
 ---
 

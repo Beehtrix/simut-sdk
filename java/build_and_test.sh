@@ -64,12 +64,16 @@ trap cleanup EXIT
 
 # The SDK supports every firmware the simulator reproduces, so the integration suite runs against each of them; the
 # suite checks, before any test that differs by version, that the simulator reports the version it was started as.
+# Each run uses the UID of its device in simulator/docker-compose.yml, so the suite cannot lean on the default one: it
+# compared against SIMU000000000001 and failed against simut-2 as if the device had locked it out (2026-12-12).
 run_integration() {
     local firmware="$1"
+    local uid="$2"
     local port
     port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
-    echo "==> Starting local SIMUT simulator (firmware ${firmware}) on port ${port}..."
-    python3 "${ROOT_DIR}/simulator/simut_sim.py" --host 127.0.0.1 --port "${port}" --reboot-ms 150 --firmware "${firmware}" --quiet &
+    echo "==> Starting local SIMUT simulator (firmware ${firmware}, uid ${uid}) on port ${port}..."
+    python3 "${ROOT_DIR}/simulator/simut_sim.py" --host 127.0.0.1 --port "${port}" --reboot-ms 150 --firmware "${firmware}" \
+        --uid "${uid}" --quiet &
     SIM_PID=$!
 
     # Wait until it answers, and fail here (not later, as "connection refused" deep in a test) if it died or never did:
@@ -101,5 +105,5 @@ PY_PROBE
     SIM_PID=""
 }
 
-run_integration "3.1.0-pro"
-run_integration "3.0.4-pro"
+run_integration "3.1.0-pro" "SIMU000000000001"
+run_integration "3.0.4-pro" "SIMU000000000002"

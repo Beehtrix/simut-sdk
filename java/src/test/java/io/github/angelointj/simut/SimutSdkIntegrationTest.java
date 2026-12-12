@@ -42,16 +42,19 @@ public final class SimutSdkIntegrationTest {
         }
         URI baseUri = URI.create(args[0]);
         String firmware = args[1];
+        // The suite runs against whatever UID the simulator was started with (the Compose file's simut-2 is SIMU000000000002):
+        // compared with the default one, a device that answered fine failed as "locked out" there.
+        String uid = deviceSerial(baseUri);
         testJsonUtf8();
-        testUsersPinAndPasswordFlows(baseUri);
+        testUsersPinAndPasswordFlows(baseUri, uid);
         testServerAccountAndPermissionChanges(baseUri, firmware);
-        testSensors403AutoReloginAndUserMgrOnly(baseUri);
+        testSensors403AutoReloginAndUserMgrOnly(baseUri, uid);
         testSensorsAlarmsBusyRetryAndReboot(baseUri);
         testAlarmLimitsFromArithmeticReachTheDevice(baseUri);
         testForcedPasswordChangeAfterTheSessionWasTaken(baseUri);
         testSlotWithoutAnActiveSensorIsIgnoredWithA200(baseUri);
-        testRegistryAndConfigEqualization(baseUri);
-        testRegistryCompletionOrderAndClientReplacement(baseUri);
+        testRegistryAndConfigEqualization(baseUri, uid);
+        testRegistryCompletionOrderAndClientReplacement(baseUri, uid);
         testNtpNotSyncedAndDryRunSession(baseUri);
         System.out.println("ALL JAVA SDK INTEGRATION TESTS PASSED.");
     }
@@ -62,7 +65,7 @@ public final class SimutSdkIntegrationTest {
         assertTrue(!encoded.contains("\\u"), "Must not emit \\u escapes: " + encoded);
     }
 
-    private static void testUsersPinAndPasswordFlows(URI baseUri) throws Exception {
+    private static void testUsersPinAndPasswordFlows(URI baseUri, String uid) throws Exception {
         resetSim(baseUri);
         SimutConfig srvCfg = new SimutConfig(baseUri, "servidor", "servidor1234",
             Duration.ofSeconds(5), 3, Duration.ofMillis(100), Duration.ofSeconds(5));
@@ -160,7 +163,10 @@ public final class SimutSdkIntegrationTest {
                 weakRejected = true;
             }
             assertTrue(weakRejected, "Weak password over HTTP must be rejected client-side");
-            assertTrue("SIMU000000000001".equals(srv.getStatus().uid()), "Device must not be locked out after client-side rejection");
+            // The rejection never reached the device, so the session goes on: a lockout would make this read throw.
+            String statusUid = srv.getStatus().uid();
+            assertTrue(uid.equals(statusUid),
+                "After a client-side rejection /api/status must still answer as " + uid + ", got uid " + statusUid);
         }
     }
 
@@ -270,7 +276,7 @@ public final class SimutSdkIntegrationTest {
         throw new AssertionError(what + ": expected SimutRejectedException with " + field);
     }
 
-    private static void testSensors403AutoReloginAndUserMgrOnly(URI baseUri) throws Exception {
+    private static void testSensors403AutoReloginAndUserMgrOnly(URI baseUri, String uid) throws Exception {
         resetSim(baseUri);
         SimutConfig srvCfg = new SimutConfig(baseUri, "servidor", "servidor1234",
             Duration.ofSeconds(5), 3, Duration.ofMillis(100), Duration.ofSeconds(5));
@@ -306,7 +312,8 @@ public final class SimutSdkIntegrationTest {
             CommitResult res = admin.setUserPin(0, "998877", true);
             assertTrue(res.reboot(), "Admin first PIN change must trigger reboot");
             assertTrue(res.rebootFor().contains("web"), "Admin first PIN reboot_for must contain web");
-            assertTrue(admin.getStatus().uid().equals("SIMU000000000001"), "Admin client must work after reboot");
+            String statusUid = admin.getStatus().uid();
+            assertTrue(uid.equals(statusUid), "Admin client must work after reboot: expected uid " + uid + ", got " + statusUid);
         }
     }
 
@@ -434,9 +441,8 @@ public final class SimutSdkIntegrationTest {
         }
     }
 
-    private static void testRegistryAndConfigEqualization(URI baseUri) throws Exception {
+    private static void testRegistryAndConfigEqualization(URI baseUri, String uid) throws Exception {
         resetSim(baseUri);
-        String uid = "SIMU000000000001";
         SimutConfig cfg = new SimutConfig(baseUri, "servidor", "servidor1234",
             Duration.ofSeconds(5), 3, Duration.ofMillis(100), Duration.ofSeconds(5));
 
@@ -516,9 +522,8 @@ public final class SimutSdkIntegrationTest {
         assertTrue(sessions == 0, "Registry close() must log out all sessions, found: " + sessions);
     }
 
-    private static void testRegistryCompletionOrderAndClientReplacement(URI baseUri) throws Exception {
+    private static void testRegistryCompletionOrderAndClientReplacement(URI baseUri, String uid) throws Exception {
         resetSim(baseUri);
-        String uid = "SIMU000000000001";
         SimutConfig cfg = new SimutConfig(baseUri, "servidor", "servidor1234",
             Duration.ofSeconds(5), 3, Duration.ofMillis(100), Duration.ofSeconds(5));
 
@@ -657,6 +662,18 @@ public final class SimutSdkIntegrationTest {
 
     private static void resetSim(URI baseUri) throws Exception {
         postSim(baseUri, "/_sim/reset", "");
+    }
+
+    /** The serial the device gives in the public {@code /api/login_init}, the one the registry checks at login. */
+    private static String deviceSerial(URI baseUri) throws Exception {
+        HttpResponse<String> resp = RAW_HTTP.send(
+            HttpRequest.newBuilder(baseUri.resolve("/api/login_init")).GET().build(),
+            HttpResponse.BodyHandlers.ofString()
+        );
+        assertTrue(resp.statusCode() == 200, "GET /api/login_init must answer 200, got HTTP " + resp.statusCode());
+        Object serial = SimutJson.parseObject(resp.body()).get("serial");
+        assertTrue(serial instanceof String s && !s.isEmpty(), "GET /api/login_init must carry the serial: " + resp.body());
+        return (String) serial;
     }
 
     private static String postSim(URI baseUri, String path, String jsonBody) throws Exception {

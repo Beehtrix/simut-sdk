@@ -2368,5 +2368,261 @@ class SimutSimulatorTests(unittest.TestCase):
         return int(status_line.split()[1]), "\n".join(lines), reader.read(length)
 
 
+class SimutFirmwareVersionTests(unittest.TestCase):
+    """What v3.1.0-pro changed (the server account, the perm action, log_n, the 64-character current password of
+    login_chpass over HTTPS), each against its v3.0.4-pro counterpart, which the simulator still reproduces."""
+
+    def _start(self, ver: str, https_mode: bool = False) -> tuple[SimutDevice, HttpHelper]:
+        device = SimutDevice(reboot_ms=150, ver=ver, https_mode=https_mode)
+        server = SimutServer("127.0.0.1", 0, device, verbose=False)
+        server.start_background()
+        self.addCleanup(server.stop)
+        return device, HttpHelper(f"http://127.0.0.1:{server.server_address[1]}")
+
+    @staticmethod
+    def _auth(client: HttpHelper, user: str, password: str) -> dict[str, str]:
+        st, _, _, tok = client.login(user, password)
+        assert st == 200 and tok, (user, st)
+        return {"Authorization": f"Bearer {tok}"}
+
+    @staticmethod
+    def _users(client: HttpHelper, auth: dict[str, str]) -> dict[str, dict[str, Any]]:
+        st, _, users = client.get_json("/api/users", auth)
+        assert st == 200, st
+        return {u["name"]: u for u in users}
+
+    @staticmethod
+    def _act(client: HttpHelper, auth: dict[str, str], *actions: dict[str, Any], dry: bool = False) -> dict[str, Any]:
+        fields = {"_payload": json.dumps({"users": {"actions": list(actions)}})}
+        if dry:
+            fields["_dry"] = "1"
+        st, _, res = client.post_form("/api/commit_all", fields, auth)
+        assert st == 200, (st, res)
+        return res
+
+    def _provisioned_server(self, client: HttpHelper, admin: dict[str, str], slot: int) -> dict[str, str]:
+        """MANUAL §2: the admin resets the server, which logs in with the one-time password and completes the change."""
+        cred = self._act(client, admin, {"type": "reset", "id": slot})["creds"][0]
+        self.assertEqual(cred["u"], "server")
+        st, _, body, tok = client.login("server", cred["p"])
+        self.assertEqual((st, body["redirect"]), (200, "/force_chpass"))
+        auth = {"Authorization": f"Bearer {tok}"}
+        st, _, _ = client.post_form("/api/force_chpass", {"p1": sha256_latin1("Plataforma2026"), "p2": sha256_latin1("Plataforma2026")}, auth)
+        self.assertEqual(st, 200)
+        return self._auth(client, "server", "Plataforma2026")
+
+    def test_the_firmware_is_one_of_the_two_reproduced_and_says_so(self) -> None:
+        self.assertEqual(SimutDevice().ver, "3.1.0-pro")
+        with self.assertRaises(ValueError):
+            SimutDevice(ver="3.0.3-pro")
+        for ver in ("3.1.0-pro", "3.0.4-pro"):
+            _, client = self._start(ver)
+            admin = self._auth(client, "admin", "admin1234")
+            self.assertEqual(client.get_json("/api/perms", admin)[2]["version"], ver)
+            self.assertEqual(client.get_json("/api/status", admin)[2]["sys"]["ver"], ver)
+            self.assertEqual(client.get_json("/_sim/state")[2]["firmware"], ver)
+
+    def test_v310_creates_the_server_account_and_v304_does_not(self) -> None:
+        _, client = self._start("3.1.0-pro")
+        admin = self._auth(client, "admin", "admin1234")
+        srv = self._users(client, admin)["server"]
+        self.assertEqual((srv["id"], srv["perms"], srv.get("pin")), (2, 7433, False))
+        # Its password is nobody's until the admin resets it, and the one-time password asks for the forced change
+        self._provisioned_server(client, admin, 2)
+
+        _, old = self._start("3.0.4-pro")
+        self.assertNotIn("server", self._users(old, self._auth(old, "admin", "admin1234")))
+
+    def test_v310_adopts_a_hand_made_server_and_creates_one_where_there_is_room(self) -> None:
+        device = SimutDevice(ver="3.1.0-pro")
+        device._users[2] = None  # the account the factory state made
+        device._users[5] = simut_sim.UserRecord(slot=5, active=True, name="Server", pass_hash=sha256_latin1("x"), perms=265,
+                                                pin_hash="d", must_change_pin=True)
+        device._users[7] = simut_sim.UserRecord(slot=7, active=True, name="SERVER", pass_hash=sha256_latin1("x"), perms=1, pin_hash="e")
+        device._trigger_reboot()
+        adopted, other = device._users[5], device._users[7]
+        assert adopted is not None and other is not None
+        # The lower one is the server: its password and bits stay, its PIN goes; the other one is an ordinary account
+        self.assertEqual((adopted.name, adopted.perms, adopted.pass_hash, adopted.pin_hash, adopted.must_change_pin),
+                         ("Server", 265, sha256_latin1("x"), "", False))
+        self.assertEqual(other.pin_hash, "e")
+        self.assertIsNone(device._users[2])
+
+        device = SimutDevice(ver="3.1.0-pro")
+        device._users[2] = simut_sim.UserRecord(slot=2, active=True, name="maria", pass_hash=sha256_latin1("x"), perms=1)
+        device._ensure_server_account()
+        created = device._users[3]
+        assert created is not None
+        self.assertEqual((created.name, created.perms, created.must_change_password, created.pin_hash), ("server", 7433, True, ""))
+
+        device = SimutDevice(ver="3.1.0-pro")
+        for i in range(1, simut_sim.MAX_USERS):
+            device._users[i] = simut_sim.UserRecord(slot=i, active=True, name=f"u{i}", pass_hash=sha256_latin1("x"), perms=1)
+        device._ensure_server_account()
+        self.assertEqual(sum(1 for u in device._users if u and u.name == "server"), 0)
+
+    def test_v310_nobody_deletes_the_server_gives_it_a_pin_or_takes_its_name(self) -> None:
+        _, client = self._start("3.1.0-pro")
+        admin = self._auth(client, "admin", "admin1234")
+        mgr = self._auth(client, "servidor", "servidor1234")  # 7945 holds every bit of the server's 7433
+        for name in ("server", "SERVER", "Server"):
+            self.assertEqual(self._act(client, mgr, {"type": "add", "name": name, "perms": 1}).get("rejected"), ["users.name"])
+        for auth in (admin, mgr):
+            self.assertEqual(self._act(client, auth, {"type": "del", "id": 2}).get("rejected"), ["users.id"])
+            self.assertEqual(self._act(client, auth, {"type": "pin", "id": 2, "pin": "4711"}).get("rejected"), ["users.id"])
+        # Only an admin or the server itself resets it
+        self.assertEqual(self._act(client, mgr, {"type": "reset", "id": 2}).get("rejected"), ["users.id"])
+        server = self._provisioned_server(client, admin, 2)
+        own = self._act(client, server, {"type": "reset", "id": 2})
+        self.assertNotIn("rejected", own)
+        self.assertEqual(own["creds"][0]["u"], "server")
+        # Its password changed, so its session ends at its next request (MANUAL §2: it logs in again with the new one)
+        self.assertEqual(client.get_json("/api/perms", server)[0], 401)
+        self.assertEqual(self._users(client, admin)["server"]["id"], 2)
+
+    def test_v304_lets_an_account_be_named_server_and_handled_as_any_other(self) -> None:
+        _, client = self._start("3.0.4-pro")
+        mgr = self._auth(client, "servidor", "servidor1234")
+        res = self._act(client, mgr, {"type": "add", "name": "server", "perms": 7433, "pin": "4711"})
+        self.assertNotIn("rejected", res)
+        slot = self._users(client, mgr)["server"]["id"]
+        self.assertNotIn("rejected", self._act(client, mgr, {"type": "reset", "id": slot}))
+        self.assertNotIn("rejected", self._act(client, mgr, {"type": "del", "id": slot}))
+
+    def test_v310_perm_changes_the_bits_and_nothing_else(self) -> None:
+        device, client = self._start("3.1.0-pro")
+        mgr = self._auth(client, "servidor", "servidor1234")
+        created = self._act(client, mgr, {"type": "add", "name": "op", "perms": 6144, "pin": "5813"})["creds"][0]
+        op_slot = self._users(client, mgr)["op"]["id"]
+        before = copy.deepcopy(device._users[op_slot])
+        # A dry run decides and changes nothing
+        dry = self._act(client, mgr, {"type": "perm", "id": op_slot, "perms": 7168}, dry=True)
+        self.assertEqual((dry["status"], dry.get("rejected")), ("dry", None))
+        self.assertEqual(self._users(client, mgr)["op"]["perms"], 6144)
+        res = self._act(client, mgr, {"type": "perm", "id": op_slot, "perms": "7168"})  # read like the other integers
+        self.assertEqual((res["reboot"], res["applied"], res.get("rejected")), (False, ["users"], None))
+        after = device._users[op_slot]
+        assert before is not None and after is not None
+        self.assertEqual(after.perms, 7168)
+        self.assertEqual((after.pass_hash, after.must_change_password, after.pin_hash),
+                         (before.pass_hash, before.must_change_password, before.pin_hash))
+        # The open session of the account takes the new bits at its next request
+        st, _, body, tok = client.login("op", created["p"])
+        self.assertEqual(body["redirect"], "/force_chpass")
+        op = {"Authorization": f"Bearer {tok}"}
+        client.post_form("/api/force_chpass", {"p1": sha256_latin1("Operador2026"), "p2": sha256_latin1("Operador2026")}, op)
+        self._act(client, mgr, {"type": "perm", "id": op_slot, "perms": 2048})
+        self.assertEqual(client.get_json("/api/perms", op)[2]["perms"], 2048)
+
+    def test_v310_perm_follows_who_may_change_whom(self) -> None:
+        device, client = self._start("3.1.0-pro")
+        admin = self._auth(client, "admin", "admin1234")
+        mgr = self._auth(client, "servidor", "servidor1234")  # 7945: no FILE_READ (0x20), no NET_CONFIG (0x10)
+        self._act(client, admin, {"type": "add", "name": "fr", "perms": 0x21}, {"type": "add", "name": "op", "perms": 6144})
+        users = self._users(client, admin)
+        fr, op, mgr_slot = users["fr"]["id"], users["op"]["id"], users["servidor"]["id"]
+        # An admin by its bits (0xFFFF) outside slot 0, which only the console can make: it is a caller here too
+        device._users[9] = simut_sim.UserRecord(slot=9, active=True, name="root2", pass_hash=sha256_latin1("Root2pass1"), perms=0xFFFF)
+
+        def rejected(auth: dict[str, str], action: dict[str, Any]) -> list[str] | None:
+            return self._act(client, auth, action).get("rejected")
+
+        # A user manager: only accounts within its bits, adding only bits it holds; never the server, an admin or itself
+        self.assertEqual(rejected(mgr, {"type": "perm", "id": 2, "perms": 7433}), ["users.id"])
+        self.assertEqual(rejected(mgr, {"type": "perm", "id": fr, "perms": 1}), ["users.id"])
+        self.assertEqual(rejected(mgr, {"type": "perm", "id": 9, "perms": 1}), ["users.id"])
+        self.assertEqual(rejected(mgr, {"type": "perm", "id": mgr_slot, "perms": 1}), ["users.id"])
+        self.assertEqual(rejected(mgr, {"type": "perm", "id": op, "perms": 6144 | 0x20}), ["users.perms"])
+        self.assertIsNone(rejected(mgr, {"type": "perm", "id": op, "perms": 2048}))
+        # The bits must be there and fit the 13 the web knows; the account must exist
+        for bad in ({"type": "perm", "id": op}, {"type": "perm", "id": op, "perms": 8192},
+                    {"type": "perm", "id": op, "perms": -1}, {"type": "perm", "id": op, "perms": True},
+                    {"type": "perm", "id": op, "perms": None}, {"type": "perm", "id": op, "perms": "abc"}):
+            self.assertEqual(rejected(admin, bad), ["users.perms"], bad)
+        for bad_id in (0, 32, "abc", 17):
+            self.assertEqual(rejected(admin, {"type": "perm", "id": bad_id, "perms": 1}), ["users.id"], bad_id)
+        # The server: any account but its own and an admin's, taking away freely, adding only its bits
+        server = self._provisioned_server(client, admin, 2)
+        # It may keep a bit the account had and it lacks (FILE_READ), adding one it holds (SYS_CONFIG)
+        self.assertIsNone(rejected(server, {"type": "perm", "id": fr, "perms": 0x29}))
+        self.assertIsNone(rejected(server, {"type": "perm", "id": fr, "perms": 0x01}))
+        self.assertEqual(rejected(server, {"type": "perm", "id": fr, "perms": 0x11}), ["users.perms"])
+        for target in (0, 9, 2):
+            self.assertEqual(rejected(server, {"type": "perm", "id": target, "perms": 1}), ["users.id"], target)
+        # An admin: any account but slot 0 and its own, any of the 13 bits, the server's included
+        self.assertIsNone(rejected(admin, {"type": "perm", "id": 2, "perms": 7945}))
+        self.assertEqual(self._users(client, admin)["server"]["perms"], 7945)
+        # The admin by its bits outside slot 0 too: the server's bits and its password, but neither slot 0 nor itself. The board
+        # keeps three web sessions, so the user manager's goes first.
+        self.assertEqual(client.request("GET", "/logout", headers=mgr)[0], 204)
+        root2 = self._auth(client, "root2", "Root2pass1")
+        self.assertIsNone(rejected(root2, {"type": "perm", "id": 2, "perms": 7433}))
+        reset = self._act(client, root2, {"type": "reset", "id": 2})
+        self.assertEqual((reset.get("rejected"), reset["creds"][0]["u"]), (None, "server"))
+        self.assertEqual(rejected(root2, {"type": "perm", "id": 0, "perms": 1}), ["users.id"])
+        self.assertEqual(rejected(root2, {"type": "perm", "id": 9, "perms": 1}), ["users.id"])
+        self.assertIsNone(rejected(admin, {"type": "perm", "id": 9, "perms": 8191}))
+
+    def test_v304_does_not_know_perm(self) -> None:
+        _, client = self._start("3.0.4-pro")
+        mgr = self._auth(client, "servidor", "servidor1234")
+        self._act(client, mgr, {"type": "add", "name": "op", "perms": 6144})
+        op = self._users(client, mgr)["op"]["id"]
+        self.assertEqual(self._act(client, mgr, {"type": "perm", "id": op, "perms": 2048}).get("rejected"), ["users.type"])
+        self.assertEqual(self._users(client, mgr)["op"]["perms"], 6144)
+
+    def test_v310_log_n_is_two_to_sixty_four_and_a_new_count_restarts(self) -> None:
+        device, client = self._start("3.1.0-pro")
+        mgr = self._auth(client, "servidor", "servidor1234")
+
+        def commit(value: Any, extra: dict[str, str] | None = None) -> tuple[int, Any]:
+            st, _, res = client.post_form("/api/commit_all", {"_payload": json.dumps({"sys": {"log_n": value}}), **(extra or {})}, mgr)
+            return st, res
+
+        def settle() -> dict[str, str]:
+            deadline = time.monotonic() + 5
+            while device._is_rebooting() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertFalse(device._is_rebooting())
+            return self._auth(client, "servidor", "servidor1234")
+
+        self.assertEqual(client.get_json("/api/config", mgr)[2]["log_n"], 6)
+        for bad in (1, 65, 0, 300, "abc", True, None, 2.5):
+            st, res = commit(bad)
+            self.assertEqual((st, res.get("rejected"), res["reboot"]), (200, ["log_n"], False), bad)
+        st, res = commit(2, {"_nosave": "1"})
+        self.assertEqual((st, res["reboot_for"]), (409, ["web"]))
+        # The stored byte is 0 until the first save: the 6 the device reads is a change, and restarts it once
+        st, res = commit(6)
+        self.assertEqual((st, res["reboot"], res.get("reboot_for")), (200, True, ["web"]))
+        mgr = settle()
+        st, res = commit(6)  # now the same count changes nothing
+        self.assertEqual((st, res["reboot"], res.get("reboot_for")), (200, False, None))
+        st, res = commit("2")
+        self.assertEqual((st, res["reboot"], res["reboot_for"]), (200, True, ["web"]))
+        mgr = settle()
+        self.assertEqual(client.get_json("/api/config", mgr)[2]["log_n"], 2)
+
+    def test_v304_has_no_log_n(self) -> None:
+        _, client = self._start("3.0.4-pro")
+        mgr = self._auth(client, "servidor", "servidor1234")
+        st, _, cfg = client.get_json("/api/config", mgr)
+        self.assertEqual(st, 200)  # an error body has no log_n either
+        self.assertNotIn("log_n", cfg)
+        st, _, res = client.post_form("/api/commit_all", {"_payload": json.dumps({"sys": {"log_n": 1}})}, mgr)
+        self.assertEqual((st, res.get("rejected"), res["reboot"]), (200, None, False))
+
+    def test_login_chpass_over_https_reads_a_64_character_current_password_as_the_digest_on_v310(self) -> None:
+        digest = sha256_latin1("servidor1234")
+        for ver, expected in (("3.1.0-pro", 200), ("3.0.4-pro", 401)):
+            _, client = self._start(ver, https_mode=True)
+            nonce = client.get_json("/api/login_init")[2]["nonce"]
+            st, _, _ = client.post_form("/api/login_chpass",
+                                        {"user": "servidor", "oldpass": digest, "newpass": "NovaSenha42", "nonce": nonce})
+            self.assertEqual(st, expected, ver)
+            if expected == 200:
+                self._auth(client, "servidor", "NovaSenha42")
+
+
 if __name__ == "__main__":
     unittest.main()

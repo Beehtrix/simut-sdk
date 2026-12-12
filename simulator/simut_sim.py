@@ -45,6 +45,18 @@ PERM_FULL_ADMIN = 0xFFFF
 COMMIT_ENTRY_PERMS = PERM_SYS_CONFIG | PERM_NET_CONFIG | PERM_USER_MGR
 
 MAX_USERS = 32
+# The firmware versions the simulator reproduces, newest first; the first is the default (--firmware).
+FIRMWARE_VERSIONS = ("3.1.0-pro", "3.0.4-pro")
+# v3.1.0-pro: every device carries an account of this name for the company's server, created with this mask (7433,
+# RECOMMENDED_SERVICE_ACCOUNT of the SDK).
+SERVER_ACCOUNT = "server"
+SERVER_ACCOUNT_PERMS = 0x1D09
+# v3.1.0-pro: how many files the event log is kept in (log_n), and its range. The board keeps it in a byte that no factory
+# default writes: it is 0 until log_n is first saved, and 0 (or any count out of range) reads as 6.
+LOG_N_DEFAULT = 6
+LOG_N_MIN = 2
+LOG_N_MAX = 64
+
 MAX_SENSORS = 16
 MAX_SESSION_SLOTS = 3
 SESSION_IDLE_SEC = 900.0
@@ -449,6 +461,16 @@ def is_valid_pin(pin: str, pin_min: int, pin_kb: int, pin_alpha: int) -> bool:
     return True
 
 
+def _log_n_read(stored: int) -> int:
+    """The count a stored log_n byte stands for: itself when it is 2..64, the default 6 otherwise (0, never saved)."""
+    return stored if LOG_N_MIN <= stored <= LOG_N_MAX else LOG_N_DEFAULT
+
+
+def _version_key(ver: str) -> tuple[int, ...]:
+    """"3.1.0-pro" is (3, 1, 0): the numbers before the suffix, compared in order."""
+    return tuple(int(part) for part in ver.split("-", 1)[0].split("."))
+
+
 @dataclass
 class UserRecord:
     slot: int
@@ -509,7 +531,7 @@ class SimutDevice:
         self,
         uid: str = "SIMU000000000001",
         name: str = "simut-sim",
-        ver: str = "3.0.4-pro",
+        ver: str = FIRMWARE_VERSIONS[0],
         env: str = "releasetwo",
         https_mode: bool = False,
         reboot_ms: int = 800,
@@ -518,6 +540,8 @@ class SimutDevice:
         admin_pass: str = "admin1234",  # noqa: S107 - simulator test default
         service_pass: str = "servidor1234",  # noqa: S107 - simulator test default
     ) -> None:
+        if ver not in FIRMWARE_VERSIONS:
+            raise ValueError(f"firmware {ver!r} is not one the simulator reproduces: {', '.join(FIRMWARE_VERSIONS)}")
         self.uid = uid
         self.initial_name = name
         self.ver = ver
@@ -585,6 +609,8 @@ class SimutDevice:
                 },
                 "slots": self._default_slots(),
             }
+            if self._since("3.1.0-pro"):
+                self._cfg["log_n"] = 0  # the stored byte: never saved, read as 6
             # What the flash holds. _nosave=1 changes only the running copy, and a reboot brings this one back.
             self._cfg_persisted = copy.deepcopy(self._cfg)
 
@@ -607,6 +633,47 @@ class SimutDevice:
                 perms=7945,
                 must_change_password=False,
             )
+            self._ensure_server_account()
+
+    def _since(self, version: str) -> bool:
+        """Whether the firmware reproduced is `version` or newer: the one question every version-dependent rule asks."""
+        return _version_key(self.ver) >= _version_key(version)
+
+    @staticmethod
+    def _server_slot(users: list[UserRecord | None]) -> int:
+        """The server account of v3.1.0-pro: the lowest active slot from 1 named "server" in any ASCII case, or -1. With two
+        such accounts the lower one is the server and the other an ordinary account."""
+        for i in range(1, MAX_USERS):
+            u = users[i]
+            if u and u.active and equals_ignore_case_ascii(u.name, SERVER_ACCOUNT):
+                return i
+        return -1
+
+    def _ensure_server_account(self) -> None:
+        """What v3.1.0-pro does at every load of the configuration. An account named "server" is adopted: it keeps its
+        password and its bits and loses its panel PIN. Without one, the account is created in the first free slot from 1,
+        with 7433, a password nobody knows, a forced change and no PIN; with no free slot, nothing is created. The
+        simulator's factory state puts it in slot 2, after admin and servidor."""
+        if not self._since("3.1.0-pro"):
+            return
+        slot = self._server_slot(self._users)
+        if slot > 0:
+            adopted = self._users[slot]
+            assert adopted is not None
+            adopted.pin_hash = ""
+            adopted.must_change_pin = False
+            return
+        free = next((i for i in range(1, MAX_USERS) if (u := self._users[i]) is None or not u.active), -1)
+        if free < 0:
+            return
+        self._users[free] = UserRecord(
+            slot=free,
+            active=True,
+            name=SERVER_ACCOUNT,
+            pass_hash=sha256_latin1(secrets.token_urlsafe(24)),
+            perms=SERVER_ACCOUNT_PERMS,
+            must_change_password=True,
+        )
 
     def _default_slots(self) -> list[dict[str, Any]]:
         slots: list[dict[str, Any]] = []
@@ -819,6 +886,7 @@ class SimutDevice:
         for s in self._cfg["slots"]:
             if s["a"] and s["t"] == 1 and s["rom"] and s["rom"] in self._calib_names_by_rom:
                 s["name"] = self._calib_names_by_rom[s["rom"]]
+        self._ensure_server_account()  # a boot loads the configuration, and v3.1.0-pro ensures the account there
         self._reboot_until = time.monotonic() + (self.reboot_ms / 1000.0)
 
     def handle_request(
@@ -953,6 +1021,7 @@ class SimutDevice:
                     200,
                     {
                         "uid": self.uid,
+                        "firmware": self.ver,
                         "cfg": self._cfg_crc(),
                         "sessions": len(self._sessions),
                         "rebooting": self._is_rebooting(),
@@ -1311,7 +1380,9 @@ class SimutDevice:
             if not is_valid_name(u, 31) or not op or not is_valid_password_policy(np):
                 self._apply_penalty(st)
                 return json_resp(401, {"ok": False, "err": 1})
-            op_hash = sha256_latin1(op)
+            # v3.1.0-pro takes a current password of exactly 64 characters as its SHA-256, as the login page does with a
+            # field of that length; v3.0.4-pro hashed it whatever its length.
+            op_hash = op if self._since("3.1.0-pro") and _is_digest_length(op) else sha256_latin1(op)
             np_hash = sha256_latin1(np)
         else:
             if not is_valid_name(u, 31) or not _is_digest_length(op) or not _is_digest_length(np):
@@ -1452,28 +1523,29 @@ class SimutDevice:
                     "dec": [s["dec"]["temp"], s["dec"]["hum"], s["dec"]["press"]],
                 }
             )
-        return json_resp(
-            200,
-            {
-                "name": self._cfg["name"],
-                "tz": self._cfg["tz"],
-                "log": self._cfg["log"],
-                "res": self._cfg["res"],
-                "s_int": self._cfg["s_int"],
-                "t_transport": self._cfg["t_transport"],
-                "t_sec": self._cfg["t_sec"],
-                "t_cert": self._cfg["t_cert"],
-                "ntp_enabled": self._cfg["ntp_enabled"],
-                "now_epoch": self._now_epoch(),
-                "pin_min": self._cfg["pin_min"],
-                "pin_max": PIN_MAX_BY_KB[self._cfg["pin_kb"]],
-                "pin_kb": self._cfg["pin_kb"],
-                "pin_alpha": self._cfg["pin_alpha"],
-                "t_key": masked_tk,
-                "serial": self.uid,
-                "sensors": summary,
-            },
-        )
+        body: dict[str, Any] = {
+            "name": self._cfg["name"],
+            "tz": self._cfg["tz"],
+            "log": self._cfg["log"],
+            "res": self._cfg["res"],
+            "s_int": self._cfg["s_int"],
+            "t_transport": self._cfg["t_transport"],
+            "t_sec": self._cfg["t_sec"],
+            "t_cert": self._cfg["t_cert"],
+            "ntp_enabled": self._cfg["ntp_enabled"],
+            "now_epoch": self._now_epoch(),
+            "pin_min": self._cfg["pin_min"],
+            "pin_max": PIN_MAX_BY_KB[self._cfg["pin_kb"]],
+            "pin_kb": self._cfg["pin_kb"],
+            "pin_alpha": self._cfg["pin_alpha"],
+            "t_key": masked_tk,
+            "serial": self.uid,
+            "sensors": summary,
+        }
+        if self._since("3.1.0-pro"):
+            # The board sends it after h_int, which the simulator does not model; v3.0.4-pro does not send it.
+            body["log_n"] = _log_n_read(self._cfg["log_n"])
+        return json_resp(200, body)
 
     def _handle_sensors(self, headers: dict[str, str]) -> HttpResponse:
         # Firmware returns 403 even when unauthenticated on /api/sensors
@@ -1971,6 +2043,20 @@ class SimutDevice:
             else:
                 reject("pin_min")
 
+        if "log_n" in sys_sec and self._since("3.1.0-pro"):
+            # The number of event-log files, read like tz. Out of 2..64 it is refused, never pulled to an end, and nothing
+            # restarts. The board decides the restart by comparing the stored bytes, so a count other than the stored byte
+            # restarts the device ("web"), whose boot trims the log, and the same count changes nothing. The byte is 0 until
+            # the first save, so on a device that never saved log_n even the 6 it reads restarts it once. v3.0.4-pro does not
+            # know the key and passes over it, as it does with any key it does not read.
+            log_n = _json_int(sys_sec["log_n"])
+            if log_n is not None and LOG_N_MIN <= log_n <= LOG_N_MAX:
+                if log_n != cfg_work["log_n"]:
+                    cfg_work["log_n"] = log_n
+                    reboot_for.add("web")
+            else:
+                reject("log_n")
+
     def _apply_users_section(
         self,
         users_sec: dict[str, Any],
@@ -1986,6 +2072,12 @@ class SimutDevice:
         actions = users_sec.get("actions", [])
         if not isinstance(actions, list):
             return
+        # v3.1.0-pro: the server account, found once for the request (no action in it can move it: add refuses the name,
+        # del refuses the account), and who the caller is to it. On v3.0.4-pro there is no server: -1 matches no slot.
+        v310 = self._since("3.1.0-pro")
+        srv_slot = self._server_slot(users_work) if v310 else -1
+        caller_is_server = srv_slot > 0 and caller.slot == srv_slot
+        caller_is_admin = caller.slot == 0 or caller.perms == PERM_FULL_ADMIN
         for act in actions[:16]:
             if not isinstance(act, dict):
                 reject("users.type")
@@ -1993,7 +2085,8 @@ class SimutDevice:
             atype = act.get("type", "")
             if atype == "add":
                 name = _json_string(act.get("name")).strip(BOARD_BLANKS)  # WebManager_Commit.cpp
-                if not is_valid_name(name, 15) or equals_ignore_case_ascii(name, "admin"):
+                reserved = equals_ignore_case_ascii(name, "admin") or (v310 and equals_ignore_case_ascii(name, SERVER_ACCOUNT))
+                if not is_valid_name(name, 15) or reserved:
                     reject("users.name")
                     continue
                 if any(u and u.active and equals_ignore_case_ascii(u.name, name) for u in users_work):
@@ -2049,6 +2142,9 @@ class SimutDevice:
                 if uid != caller.slot and (target.perms & ~caller.perms) != 0:
                     reject("users.id")
                     continue
+                if uid == srv_slot:  # v3.1.0-pro: the server never has a PIN, whoever asks
+                    reject("users.id")
+                    continue
                 pin = _json_string(act.get("pin"))  # "" clears the PIN, and so does a value that is not a string
                 was_must_change = target.must_change_pin
                 if not self._set_user_pin(target, pin, cfg_work, users_work):
@@ -2071,6 +2167,10 @@ class SimutDevice:
                 if uid != caller.slot and (target.perms & ~caller.perms) != 0:
                     reject("users.id")
                     continue
+                # v3.1.0-pro: nobody deletes the server, and only an admin or the server itself resets its password
+                if uid == srv_slot and (atype == "del" or not (caller_is_admin or caller_is_server)):
+                    reject("users.id")
+                    continue
                 if atype == "del":
                     users_work[uid] = None
                     applied.add("users")
@@ -2081,8 +2181,33 @@ class SimutDevice:
                     applied.add("users")
                     if not dry:
                         creds.append({"u": target.name, "p": temp_pw})
+
+            elif atype == "perm" and v310:
+                # v3.1.0-pro: the bits and nothing else (password, forced change and PIN stay); live, and the target's open
+                # session takes them at its next request (_authenticate). The account first, refused as users.id: an admin
+                # reaches any account but slot 0 and its own; the server any but its own and an admin's; another user
+                # manager only an account whose bits are all its own, never an admin, the server or itself.
+                uid = _json_uint(act.get("id"), MAX_USERS - 1)
+                target = users_work[uid] if uid is not None else None
+                if uid is None or uid < 1 or not target or not target.active or uid == caller.slot:
+                    reject("users.id")
+                    continue
+                target_is_admin = target.perms == PERM_FULL_ADMIN  # slot 0, the other admin, is out by uid >= 1
+                if not caller_is_admin and (
+                    uid == srv_slot or target_is_admin or not (caller_is_server or (target.perms & ~caller.perms) == 0)
+                ):
+                    reject("users.id")
+                    continue
+                # Then the bits, refused as users.perms: a whole number from 0 to PERM_ALL_BITS that must be there (absent
+                # is refused, never read as 0), and only an admin adds a bit it does not hold itself.
+                new_perms = _json_uint(act["perms"], PERM_ALL_BITS) if "perms" in act else None
+                if new_perms is None or (not caller_is_admin and ((new_perms & ~target.perms) & ~caller.perms) != 0):
+                    reject("users.perms")
+                    continue
+                target.perms = new_perms
+                applied.add("users")
             else:
-                reject("users.type")
+                reject("users.type")  # on v3.0.4-pro a "perm" lands here too: the board did not know it
 
     def _set_user_pin(
         self,
@@ -2422,8 +2547,11 @@ def main() -> int:
     parser.add_argument("--cors-origin", default=os.environ.get("SIMUT_CORS_ORIGIN"))
     parser.add_argument("--admin-pass", default=os.environ.get("SIMUT_ADMIN_PASS", "admin1234"))
     parser.add_argument("--service-pass", default=os.environ.get("SIMUT_SERVICE_PASS", "servidor1234"))
+    parser.add_argument("--firmware", default=os.environ.get("SIMUT_FIRMWARE", FIRMWARE_VERSIONS[0]), choices=FIRMWARE_VERSIONS)
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
+    if args.firmware not in FIRMWARE_VERSIONS:  # argparse checks choices on the command line, not on a default from SIMUT_FIRMWARE
+        parser.error(f"SIMUT_FIRMWARE={args.firmware!r} is not one of {', '.join(FIRMWARE_VERSIONS)}")
 
     device = SimutDevice(
         uid=args.uid,
@@ -2435,9 +2563,10 @@ def main() -> int:
         cors_origin=args.cors_origin,
         admin_pass=args.admin_pass,
         service_pass=args.service_pass,
+        ver=args.firmware,
     )
     server = SimutServer(args.host, args.port, device, verbose=not args.quiet)
-    print(f"SIMUT simulator listening on http://{args.host}:{server.server_address[1]} (uid={device.uid}, env={device.env})")
+    print(f"SIMUT simulator listening on http://{args.host}:{server.server_address[1]} (uid={device.uid}, env={device.env}, firmware={device.ver})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

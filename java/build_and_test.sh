@@ -62,33 +62,44 @@ cleanup() {
 }
 trap cleanup EXIT
 
-PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
-echo "==> Starting local SIMUT simulator on port ${PORT}..."
-python3 "${ROOT_DIR}/simulator/simut_sim.py" --host 127.0.0.1 --port "${PORT}" --reboot-ms 150 --quiet &
-SIM_PID=$!
+# The SDK supports every firmware the simulator reproduces, so the integration suite runs against each of them; the
+# suite checks first that the simulator reports the version it was started as.
+run_integration() {
+    local firmware="$1"
+    local port
+    port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+    echo "==> Starting local SIMUT simulator (firmware ${firmware}) on port ${port}..."
+    python3 "${ROOT_DIR}/simulator/simut_sim.py" --host 127.0.0.1 --port "${port}" --reboot-ms 150 --firmware "${firmware}" --quiet &
+    SIM_PID=$!
 
-# Wait until it answers, and fail here (not later, as "connection refused" deep in a test) if it died or never did:
-# the port is picked free and then released, so another process can still take it before the simulator binds.
-SIM_UP=0
-for _ in $(seq 1 50); do
-    if ! kill -0 "${SIM_PID}" 2>/dev/null; then
-        echo "FAIL: simulator exited before answering on port ${PORT}" >&2
-        exit 1
-    fi
-    if python3 - "http://127.0.0.1:${PORT}/api/login_init" >/dev/null 2>&1 <<'PY'
+    # Wait until it answers, and fail here (not later, as "connection refused" deep in a test) if it died or never did:
+    # the port is picked free and then released, so another process can still take it before the simulator binds.
+    local up=0
+    for _ in $(seq 1 50); do
+        if ! kill -0 "${SIM_PID}" 2>/dev/null; then
+            echo "FAIL: simulator exited before answering on port ${port}" >&2
+            exit 1
+        fi
+        if python3 - "http://127.0.0.1:${port}/api/login_init" >/dev/null 2>&1 <<'PY_PROBE'
 import sys, urllib.request
 urllib.request.urlopen(sys.argv[1], timeout=1).read()
-PY
-    then
-        SIM_UP=1
-        break
+PY_PROBE
+        then
+            up=1
+            break
+        fi
+        sleep 0.1
+    done
+    if [[ "${up}" -ne 1 ]]; then
+        echo "FAIL: simulator did not answer on port ${port} within 5 s" >&2
+        exit 1
     fi
-    sleep 0.1
-done
-if [[ "${SIM_UP}" -ne 1 ]]; then
-    echo "FAIL: simulator did not answer on port ${PORT} within 5 s" >&2
-    exit 1
-fi
 
-echo "==> Running Java SDK integration tests..."
-"${JAVA_BIN}" -cp "${JAR_PATH}:${TEST_CLASSES_DIR}" io.github.angelointj.simut.SimutSdkIntegrationTest "http://127.0.0.1:${PORT}"
+    echo "==> Running Java SDK integration tests (firmware ${firmware})..."
+    "${JAVA_BIN}" -cp "${JAR_PATH}:${TEST_CLASSES_DIR}" io.github.angelointj.simut.SimutSdkIntegrationTest "http://127.0.0.1:${port}" "${firmware}"
+    cleanup
+    SIM_PID=""
+}
+
+run_integration "3.1.0-pro"
+run_integration "3.0.4-pro"

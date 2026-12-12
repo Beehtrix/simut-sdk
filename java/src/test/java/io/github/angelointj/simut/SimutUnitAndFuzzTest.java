@@ -478,6 +478,24 @@ public final class SimutUnitAndFuzzTest {
         SimutClient.validateNewPassword("senhã123");
         SimutClient.validateNewPassword("NovaSenha42");
 
+        // Sixty-four is the length of a SHA-256 in hex, which the device reads as the digest itself: 64 characters (the
+        // login page sends that field as it is) and 64 bytes in UTF-8 (firmware v3.1.0-pro takes such a current password
+        // of /api/login_chpass over HTTPS as the digest) are refused; one less or one more is not.
+        String[] digestLength = {"a".repeat(63) + "1", "a".repeat(61) + "é" + "1", "a".repeat(62) + "é" + "1"};
+        for (String pw : digestLength) {
+            boolean threw = false;
+            try {
+                SimutClient.validateNewPassword(pw);
+            } catch (IllegalArgumentException ex) {
+                threw = ex.getMessage().contains("64");
+            }
+            assertTrue(threw, "A password of 64 characters or 64 UTF-8 bytes must be refused: " + pw.length() + " chars, "
+                + pw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + " bytes");
+        }
+        SimutClient.validateNewPassword("a".repeat(62) + "1");
+        SimutClient.validateNewPassword("a".repeat(64) + "1");
+        SimutClient.validateNewPassword("a".repeat(60) + "é" + "1");
+
         // Over HTTPS a Latin-1 password is valid too: the firmware's StorageManager::sha256Hex decodes the UTF-8 it
         // receives back to Latin-1 before hashing. Checked through the public API: with nothing listening, a password
         // that passes validation fails later, at the network (SimutException), never with IllegalArgumentException.

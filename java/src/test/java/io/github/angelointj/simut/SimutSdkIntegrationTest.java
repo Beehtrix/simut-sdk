@@ -22,6 +22,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -35,13 +36,15 @@ public final class SimutSdkIntegrationTest {
     private static final HttpClient RAW_HTTP = HttpClient.newHttpClient();
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 1) {
-            System.err.println("Usage: SimutSdkIntegrationTest <simulator-base-url>");
+        if (args.length < 2) {
+            System.err.println("Usage: SimutSdkIntegrationTest <simulator-base-url> <firmware the simulator runs as>");
             System.exit(2);
         }
         URI baseUri = URI.create(args[0]);
+        String firmware = args[1];
         testJsonUtf8();
         testUsersPinAndPasswordFlows(baseUri);
+        testServerAccountAndPermissionChanges(baseUri, firmware);
         testSensors403AutoReloginAndUserMgrOnly(baseUri);
         testSensorsAlarmsBusyRetryAndReboot(baseUri);
         testAlarmLimitsFromArithmeticReachTheDevice(baseUri);
@@ -159,6 +162,112 @@ public final class SimutSdkIntegrationTest {
             assertTrue(weakRejected, "Weak password over HTTP must be rejected client-side");
             assertTrue("SIMU000000000001".equals(srv.getStatus().uid()), "Device must not be locked out after client-side rejection");
         }
+    }
+
+    /**
+     * Firmware v3.1.0-pro: the fixed {@code server} account and the {@code perm} action, through the SDK as a platform uses
+     * them. v3.0.4-pro: neither exists, and setUserPermissions says why. The simulator must run as the version the build
+     * script names, which is checked first, so a run against the wrong one cannot pass by testing the other branch.
+     */
+    private static void testServerAccountAndPermissionChanges(URI baseUri, String firmware) throws Exception {
+        resetSim(baseUri);
+        SimutConfig adminCfg = new SimutConfig(baseUri, "admin", "admin1234",
+            Duration.ofSeconds(5), 3, Duration.ofMillis(100), Duration.ofSeconds(5));
+        SimutConfig srvCfg = new SimutConfig(baseUri, "servidor", "servidor1234",
+            Duration.ofSeconds(5), 3, Duration.ofMillis(100), Duration.ofSeconds(5));
+        try (SimutClient admin = new SimutClient(adminCfg); SimutClient srv = new SimutClient(srvCfg)) {
+            String ver = admin.getStatus().version();
+            assertTrue(ver.equals(firmware), "The simulator must run as " + firmware + ", got " + ver);
+            Optional<SimutUser> server = admin.listUsers().stream().filter(u -> u.name().equals("server")).findFirst();
+
+            if (!firmware.equals("3.1.0-pro")) {
+                assertTrue(server.isEmpty(), firmware + " has no server account: " + server);
+                CreatedUser op = srv.createUser("opx", SimutPermissions.PANEL_OPERATOR, null);
+                int opId = idOf(srv, op.username());
+                String msg = expectRejected(() -> srv.setUserPermissions(opId, SimutPermissions.PANEL_OPERATOR_LIMITS),
+                    "users.type", "perm on " + firmware);
+                assertTrue(msg.contains("older than v3.1.0-pro"), "users.type must name the firmware: " + msg);
+                assertTrue(userById(srv, opId).perms() == SimutPermissions.PANEL_OPERATOR, "a refused perm changes nothing");
+                // Before v3.1.0-pro the name is an ordinary one, and the manual tells v3.0.4-pro users to create it by hand
+                CreatedUser handMade = srv.createUser("server", SimutPermissions.SERVICE_ACCOUNT_WITH_CALIB, null);
+                assertTrue(handMade.username().equals("server"), firmware + " creates an account named server by hand");
+                return;
+            }
+
+            SimutUser fixed = server.orElseThrow(() -> new AssertionError("v3.1.0-pro must list a server account"));
+            int serverId = fixed.id();
+            assertTrue(fixed.perms() == SimutPermissions.RECOMMENDED_SERVICE_ACCOUNT && !Boolean.TRUE.equals(fixed.hasPin()),
+                "server starts with 7433 and no PIN: " + fixed);
+
+            // What nobody does to it. servidor (7945) holds every bit the server holds, so only the server's terms refuse.
+            expectRejected(() -> srv.deleteUser(serverId), "users.id", "a user manager deleting server");
+            expectRejected(() -> admin.deleteUser(serverId), "users.id", "the admin deleting server");
+            expectRejected(() -> srv.setUserPin(serverId, "4711"), "users.id", "a PIN for server");
+            expectRejected(() -> srv.resetUserPassword(serverId), "users.id", "a user manager resetting server");
+            expectRejected(() -> srv.setUserPermissions(serverId, SimutPermissions.PANEL_OPERATOR), "users.id",
+                "a user manager changing the bits of server");
+            expectRejected(() -> srv.createUser("server", SimutPermissions.PANEL_OPERATOR, null), "users.name", "a second server");
+            expectRejected(() -> srv.createUser("SERVER", SimutPermissions.PANEL_OPERATOR, null), "users.name", "SERVER");
+            // updateUserPermissions re-creates the account: its dry run meets the refused del, and nothing is touched
+            expectRejected(() -> srv.updateUserPermissions(serverId, "server", SimutPermissions.PANEL_OPERATOR, null),
+                "users.id", "re-creating server");
+            SimutUser still = userById(admin, serverId);
+            assertTrue(still.name().equals("server") && still.perms() == SimutPermissions.RECOMMENDED_SERVICE_ACCOUNT,
+                "server must be as it was: " + still);
+            // The device keeps three web sessions: from here on they are the admin's, the platform's and the operator's
+            srv.logout();
+
+            // The provisioning of MANUAL §2: the admin adds CALIB and resets the password, the platform completes the change
+            admin.setUserPermissions(serverId, SimutPermissions.SERVICE_ACCOUNT_WITH_CALIB);
+            assertTrue(userById(admin, serverId).perms() == SimutPermissions.SERVICE_ACCOUNT_WITH_CALIB, "admin gives CALIB");
+            IssuedCredential first = admin.resetUserPassword(serverId);
+            assertTrue(first.username().equals("server") && first.password().length() == 8, "one-time password for server");
+            SimutConfig platformCfg = new SimutConfig(baseUri, "server", first.password(),
+                Duration.ofSeconds(5), 3, Duration.ofMillis(100), Duration.ofSeconds(5));
+            try (SimutClient platform = new SimutClient(platformCfg)) {
+                assertTrue(!platform.login(), "the one-time password must ask for the forced change");
+                platform.changeForcedPassword("Plataforma2026");
+                assertTrue(platform.getStatus().version().equals(firmware), "server operates after the change");
+
+                // perm keeps the password, the pending change and the PIN
+                CreatedUser op = platform.createUser("opx", SimutPermissions.PANEL_OPERATOR, "5813");
+                int opId = idOf(platform, op.username());
+                CommitResult res = platform.setUserPermissions(opId, SimutPermissions.PANEL_OPERATOR_LIMITS);
+                assertTrue(res.applied().contains("users") && !res.reboot(), "perm applies live: " + res);
+                SimutUser opAfter = userById(platform, opId);
+                assertTrue(opAfter.perms() == SimutPermissions.PANEL_OPERATOR_LIMITS && Boolean.TRUE.equals(opAfter.hasPin()),
+                    "perm changes the bits and keeps the PIN: " + opAfter);
+                try (SimutClient opClient = new SimutClient(new SimutConfig(baseUri, "opx", op.temporaryPassword(),
+                        Duration.ofSeconds(5), 0, Duration.ofMillis(100), Duration.ofSeconds(5)))) {
+                    assertTrue(!opClient.login(), "perm keeps the password and its pending change");
+                }
+                expectRejected(() -> platform.setUserPermissions(opId, SimutPermissions.PANEL_OPERATOR | SimutPermissions.FILE_READ),
+                    "users.perms", "a bit the server does not hold");
+                expectRejected(() -> platform.setUserPermissions(0, SimutPermissions.PANEL_OPERATOR), "users.id", "the admin");
+                expectRejected(() -> platform.setUserPermissions(serverId, SimutPermissions.RECOMMENDED_SERVICE_ACCOUNT),
+                    "users.id", "its own bits");
+                assertTrue(userById(platform, opId).perms() == SimutPermissions.PANEL_OPERATOR_LIMITS, "refusals change nothing");
+            }
+        }
+    }
+
+    private static int idOf(SimutClient client, String name) {
+        return client.listUsers().stream().filter(u -> u.name().equals(name)).findFirst().orElseThrow().id();
+    }
+
+    private static SimutUser userById(SimutClient client, int id) {
+        return client.listUsers().stream().filter(u -> u.id() == id).findFirst().orElseThrow();
+    }
+
+    /** Runs the call, which must be refused with {@code field} among the rejected ones, and returns the message. */
+    private static String expectRejected(Runnable call, String field, String what) {
+        try {
+            call.run();
+        } catch (SimutRejectedException ex) {
+            assertTrue(ex.getRejectedFields().contains(field), what + ": expected " + field + ", got " + ex.getRejectedFields());
+            return ex.getMessage();
+        }
+        throw new AssertionError(what + ": expected SimutRejectedException with " + field);
     }
 
     private static void testSensors403AutoReloginAndUserMgrOnly(URI baseUri) throws Exception {

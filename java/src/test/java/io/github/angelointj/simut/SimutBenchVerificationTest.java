@@ -51,12 +51,27 @@ public final class SimutBenchVerificationTest {
             assertTrue(got409, "Write before forced password change must throw 409");
             admin.changeForcedPassword(newAdminPass);
 
-            CreatedUser srv = admin.createUser("server", SimutPermissions.SERVICE_ACCOUNT_WITH_CALIB, null);
-            assertTrue("server".equals(srv.username()), "Created service user must be 'server'");
-            assertTrue(srv.temporaryPassword().length() == 8, "Temp password must be 8 chars");
-            serverOtp = srv.temporaryPassword();
+            String ver = admin.getStatus().version();
+            assertTrue(!ver.isEmpty(), "The board must report its firmware version (sys.ver)");
+            if (atLeast(ver, 3, 1, 0)) {
+                // v3.1.0-pro brings the server account (7433, a password nobody knows): the admin adds CALIB and resets it,
+                // as MANUAL §2 says. Creating it by name is refused there (users.name).
+                SimutUser fixed = admin.listUsers().stream().filter(u -> "server".equals(u.name())).findFirst()
+                    .orElseThrow(() -> new AssertionError(ver + " must list a server account"));
+                assertTrue(fixed.perms() == SimutPermissions.RECOMMENDED_SERVICE_ACCOUNT || fixed.perms() == SimutPermissions.SERVICE_ACCOUNT_WITH_CALIB,
+                    "server must hold 7433 or 7945, got " + fixed.perms());
+                admin.setUserPermissions(fixed.id(), SimutPermissions.SERVICE_ACCOUNT_WITH_CALIB);
+                IssuedCredential first = admin.resetUserPassword(fixed.id());
+                assertTrue("server".equals(first.username()) && first.password().length() == 8, "one-time password for server");
+                serverOtp = first.password();
+            } else {
+                CreatedUser srv = admin.createUser("server", SimutPermissions.SERVICE_ACCOUNT_WITH_CALIB, null);
+                assertTrue("server".equals(srv.username()), "Created service user must be 'server'");
+                assertTrue(srv.temporaryPassword().length() == 8, "Temp password must be 8 chars");
+                serverOtp = srv.temporaryPassword();
+            }
         }
-        System.out.println("BENCH STEP 1 OK: admin forced chpass + created 'server' (perms=7945)");
+        System.out.println("BENCH STEP 1 OK: admin forced chpass + 'server' ready (perms=7945)");
 
         // 2. Login as "server" -> forced password change -> full read/write/reboot verification
         SimutConfig srvInitCfg = new SimutConfig(baseUri, "server", serverOtp, reqTimeout, 4, pollInterval, rebootTimeout);
@@ -204,6 +219,22 @@ public final class SimutBenchVerificationTest {
             throw new IllegalStateException("Missing required env var: " + key);
         }
         return v;
+    }
+
+    /** Whether a firmware version such as {@code "3.1.0-pro"} is at least {@code major.minor.patch}. */
+    private static boolean atLeast(String ver, int major, int minor, int patch) {
+        String[] parts = ver.split("-", 2)[0].split("\\.");
+        int[] have = new int[3];
+        for (int i = 0; i < 3 && i < parts.length; i++) {
+            have[i] = Integer.parseInt(parts[i]);
+        }
+        int[] want = {major, minor, patch};
+        for (int i = 0; i < 3; i++) {
+            if (have[i] != want[i]) {
+                return have[i] > want[i];
+            }
+        }
+        return true;
     }
 
     private static void assertTrue(boolean cond, String msg) {

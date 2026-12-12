@@ -294,7 +294,8 @@ public final class SimutClient implements AutoCloseable {
      * a session this very call opened is thrown at once: that session is live, so nothing is pending.
      *
      * @param newPassword the new password: at least 8 characters, with an ASCII letter and an ASCII digit, no control
-     *     character and none above U+00FF; must not be {@code null}
+     *     character, none above U+00FF, and neither 64 characters nor 64 bytes in UTF-8 (the length of a SHA-256 in hex,
+     *     which the device reads as the digest); must not be {@code null}
      * @throws IllegalArgumentException if {@code newPassword} breaks those rules; nothing is sent
      * @throws SimutApiException with status 403 if the account has no password change pending
      * @throws SimutException if the request fails, the device answers with another error or the client is closed
@@ -338,7 +339,10 @@ public final class SimutClient implements AutoCloseable {
      * uses the new password and logs in again on its next call.
      *
      * @param username the account whose password changes; must not be {@code null}
-     * @param oldPassword the current password of that account; must not be {@code null}
+     * @param oldPassword the current password of that account; must not be {@code null}. Over HTTPS it travels as typed,
+     *     and firmware v3.1.0-pro reads one of exactly 64 bytes in UTF-8 as the password's SHA-256, as its login page
+     *     does. To change such a password over HTTPS on that firmware, pass {@link #sha256Latin1Hex(String)} of it here;
+     *     over HTTP nothing changes, because the client always sends the digest there
      * @param newPassword the new password, under the rules of {@link #changeForcedPassword(String)}; not {@code null}
      * @throws IllegalArgumentException if {@code newPassword} breaks those rules; nothing is sent
      * @throws SimutAuthException if the device refuses the change, for example with a wrong old password or a lockout
@@ -415,7 +419,8 @@ public final class SimutClient implements AutoCloseable {
      * is still created without a PIN and {@link CreatedUser#pinRejected()} is {@code true}.
      *
      * @param name the account name: 1 to 15 UTF-8 bytes once trimmed, with no control character, lone surrogate,
-     *     double quote, backslash, closing bracket or closing brace; must not be {@code null}
+     *     double quote, backslash, closing bracket or closing brace; must not be {@code null}. The device refuses
+     *     {@code admin} and, from firmware v3.1.0-pro on, {@code server}, in any case, with {@code users.name}
      * @param perms the permission bits of the account, as in {@link SimutPermissions}
      * @param pin the panel PIN, or {@code null} or empty for an account without one; it is checked against the
      *     device's PIN policy or, if the account cannot read that policy, must be made of {@code [0-9A-Za-z]}
@@ -423,7 +428,7 @@ public final class SimutClient implements AutoCloseable {
      * @throws IllegalArgumentException if {@code name} is not acceptable, or the account cannot read the PIN policy
      *     and {@code pin} is blank or has a character outside {@code [0-9A-Za-z]}
      * @throws SimutRejectedException if the device creates no account, for example for {@code perms} outside the
-     *     caller's mask
+     *     caller's mask or a reserved name
      * @throws SimutException if {@code pin} does not match the PIN policy, the request fails, the device answers with
      *     an error or the client is closed
      */
@@ -466,7 +471,8 @@ public final class SimutClient implements AutoCloseable {
     /**
      * Sets a user's panel PIN. Setting the admin's ({@code id=0}) first non-factory PIN
      * triggers a device reboot ({@code reboot_for: ["web"]}); when {@code waitForReboot}
-     * is {@code true}, this method waits until the device is back online.
+     * is {@code true}, this method waits until the device is back online. From firmware v3.1.0-pro on, the
+     * {@code server} account never has a PIN: the device answers {@code users.id}, here and in {@link #clearUserPin(int)}.
      *
      * @param userId the id of the account, as in {@link SimutUser#id()}
      * @param pin the new PIN, checked against the device's PIN policy; must not be {@code null}
@@ -516,6 +522,12 @@ public final class SimutClient implements AutoCloseable {
     /**
      * Resets the password of a user: the device issues a new one-time temporary password.
      *
+     * <p>From firmware v3.1.0-pro on, the password of the {@code server} account is reset only by an admin (id 0, or an
+     * account holding {@link SimutPermissions#FULL_ADMIN}) or by the {@code server} account itself; anyone else gets
+     * {@code users.id}. The one-time password is how a platform gets that account: it logs in with it, gets a pending
+     * forced change and completes it with {@link #changeForcedPassword(String)}. An account that resets its own password
+     * loses its session at the next request, because its password changed.
+     *
      * @param userId the id of the account, as in {@link SimutUser#id()}
      * @return the account name and its temporary password, which the device returns only once
      * @throws SimutRejectedException if the device refuses the reset or issues no credential
@@ -531,7 +543,8 @@ public final class SimutClient implements AutoCloseable {
     }
 
     /**
-     * Deletes a user account.
+     * Deletes a user account. From firmware v3.1.0-pro on, nobody deletes the {@code server} account: the device answers
+     * {@code users.id}.
      *
      * @param userId the id of the account, as in {@link SimutUser#id()}
      * @throws SimutRejectedException if the device refuses the deletion
@@ -546,8 +559,56 @@ public final class SimutClient implements AutoCloseable {
     }
 
     /**
-     * Changes an existing user's permissions by deleting and re-creating the account
-     * (SIMUT has no in-place perm-edit action). The new account receives a fresh temporary password.
+     * Changes the permission bits of an account and nothing else ({@code {"type":"perm"}} in {@code users.actions}, firmware
+     * v3.1.0-pro and newer). The password, a pending forced change and the panel PIN stay, the device does not reboot, and
+     * an open web session of that account takes the new bits at its next request.
+     *
+     * <p>The device decides who may change whom, and refuses the account with {@code users.id} and the bits with
+     * {@code users.perms}:
+     * <ul>
+     *   <li>an admin (id 0, or an account holding {@link SimutPermissions#FULL_ADMIN}) changes any account but id 0 and
+     *       its own, and writes any of the {@link SimutPermissions#ALL_BITS};</li>
+     *   <li>the {@code server} account changes any account but its own and an admin's;</li>
+     *   <li>any other account with {@link SimutPermissions#USER_MGR} changes only accounts whose bits are all within its
+     *       own, never an admin, the {@code server} account or itself.</li>
+     * </ul>
+     * Everyone but an admin may take any bit away and add only bits it holds itself.
+     *
+     * <p>Firmware v3.0.4-pro has no such action and answers {@code users.type}; there,
+     * {@link #updateUserPermissions(int, String, int, String)} re-creates the account instead.
+     *
+     * @param userId the id of the account, as in {@link SimutUser#id()}
+     * @param perms the new permission bits, from 0 to {@link SimutPermissions#ALL_BITS}
+     * @return the result of the commit
+     * @throws SimutRejectedException if the device refuses the change; on firmware older than v3.1.0-pro the rejection is
+     *     {@code users.type}, and the message says so
+     * @throws SimutException if the request fails, the device answers with an error or the client is closed
+     */
+    public CommitResult setUserPermissions(int userId, int perms) {
+        Map<String, Object> action = new LinkedHashMap<>();
+        action.put("type", "perm");
+        action.put("id", userId);
+        action.put("perms", perms);
+        CommitResult res = commitAll(SimutJson.stringify(Map.of("users", Map.of("actions", List.of(action)))), false, false, false);
+        if (!res.rejected().isEmpty()) {
+            // users.type is the only answer a device without the action gives: say what it means instead of leaving the
+            // caller to guess between a typo in the SDK and an old firmware.
+            String hint = res.rejected().contains("users.type")
+                ? " (the firmware has no perm action: it is older than v3.1.0-pro; there, updateUserPermissions re-creates the account)"
+                : "";
+            throw new SimutRejectedException("Permission change rejected: " + excerpt(String.valueOf(res.rejected())) + hint,
+                res.rejected(), res);
+        }
+        return res;
+    }
+
+    /**
+     * Changes an existing user's permissions by deleting and re-creating the account, the only way on firmware older than
+     * v3.1.0-pro; from v3.1.0-pro on, {@link #setUserPermissions(int, int)} changes the bits and keeps the password and the
+     * PIN. The new account receives a fresh temporary password.
+     *
+     * <p>On v3.1.0-pro the {@code server} account cannot be deleted, so for it the dry run below is refused with
+     * {@code users.id} and the account is left as it was.
      *
      * <p>The firmware applies {@code users.actions} one by one, so a single live {@code del}+{@code add}
      * commit is NOT atomic: if {@code add} is rejected (e.g. {@code users.perms} outside the caller's mask,
@@ -1627,6 +1688,9 @@ public final class SimutClient implements AutoCloseable {
         return c == ' ' || (c >= 0x09 && c <= 0x0D);
     }
 
+    /** Hex digits of a SHA-256: the length at which the device reads a password field as the digest itself. */
+    private static final int SHA256_HEX_LENGTH = 64;
+
     /**
      * Client-side copy of the firmware floor {@code passwordPolicyOk} (SystemDefs_Validate.h): at least 8
      * characters, one ASCII letter and one ASCII digit, nothing above U+00FF. The SDK adds one rule of its own:
@@ -1641,10 +1705,22 @@ public final class SimutClient implements AutoCloseable {
      * <p>Latin-1 characters (U+0080..U+00FF) are fine on both transports: over HTTPS they travel as URL-encoded
      * UTF-8 and the firmware's {@code StorageManager::sha256Hex} decodes them back to one Latin-1 byte each before
      * hashing, so the stored hash equals the {@link #sha256Latin1Hex(String)} every later login sends.
+     *
+     * <p>A second rule of the SDK's own: not exactly 64 characters, and not exactly 64 bytes in UTF-8. Sixty-four is
+     * the length of a SHA-256 in hex, and the device takes a field of that length as the digest itself. The login page
+     * sends a password field of 64 characters as it is, so that person could not sign in there; the device's own
+     * page refuses such a new password from v3.1.0-pro on. And over HTTPS, firmware v3.1.0-pro reads a current password
+     * of 64 bytes in {@code /api/login_chpass} as the digest, so a later {@link #changePassword} with it would be
+     * refused and cost the lockout penalty.
      */
     static void validateNewPassword(String password) {
         if (password.length() < 8) {
             throw new IllegalArgumentException("New password must have at least 8 characters");
+        }
+        if (password.length() == SHA256_HEX_LENGTH
+                || password.getBytes(StandardCharsets.UTF_8).length == SHA256_HEX_LENGTH) {
+            throw new IllegalArgumentException("New password must not have exactly 64 characters or 64 UTF-8 bytes: "
+                + "the device reads a field of that length as the password's SHA-256");
         }
         boolean letter = false;
         boolean digit = false;

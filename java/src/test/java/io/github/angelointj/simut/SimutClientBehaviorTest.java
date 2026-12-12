@@ -2,6 +2,7 @@ package io.github.angelointj.simut;
 
 import io.github.angelointj.simut.SimutException.SimutApiException;
 import io.github.angelointj.simut.SimutException.SimutBusyException;
+import io.github.angelointj.simut.SimutException.SimutRejectedException;
 import io.github.angelointj.simut.model.AlarmLimitsUpdate;
 import io.github.angelointj.simut.model.ChannelLimit;
 import io.github.angelointj.simut.model.CommitResult;
@@ -63,6 +64,9 @@ public final class SimutClientBehaviorTest {
 
     public static void main(String[] args) throws Exception {
         testUserNamesTheFirmwareCannotParseAreRefusedBeforeAnyRequest();
+        testSetUserPermissionsSendsOnePermActionAndNothingElse();
+        testSetUserPermissionsRefusalsAreThrownAndUsersTypeNamesTheFirmware();
+        testNewPasswordOfDigestLengthIsRefusedBeforeAnyRequest();
         testMaintOutsideFirmwareRangeIsRefusedBeforeAnyRequest();
         testDryRunWithRebootKeepsTheSession();
         testPersistent503IsNotRetriedAndNotReportedAsBusy();
@@ -151,6 +155,8 @@ public final class SimutClientBehaviorTest {
         volatile int loginInitStatus = 200;
         /** The _payload of the last commit_all. */
         volatile String lastPayload = "";
+        /** Every field of the last commit_all, _dry, _nosave and _reboot included. */
+        volatile Map<String, String> lastCommitForm = Map.of();
         /** The cfg CRC /api/status reports while statusBody is null. */
         volatile String cfgCrc = "0A1B2C3D";
         volatile String statusBody;
@@ -202,6 +208,7 @@ public final class SimutClientBehaviorTest {
                 Map<String, String> form = readForm(ex);
                 String payload = form.getOrDefault("_payload", "");
                 lastPayload = payload;
+                lastCommitForm = form;
                 if (answeredByScript(ex, payload)) {
                     return;
                 }
@@ -438,6 +445,64 @@ public final class SimutClientBehaviorTest {
         for (String bad : new String[] {"abcdefghijklmnop", "çççççççç", "a\"b", "a\\b", "a\tb", "   ", "",
                 "\u0001maria", "ma\uD800ria", "ma\uDC00ria"}) {
             expectIae(() -> SimutClient.validateUserName(bad), "validateUserName(" + bad.replace("\t", "\\t") + ")");
+        }
+    }
+
+    private static void testSetUserPermissionsSendsOnePermActionAndNothingElse() throws Exception {
+        // Firmware v3.1.0-pro: {"type":"perm"} changes the bits and keeps the password and the PIN. One live commit, no dry
+        // run, no del and no add: those are updateUserPermissions, which re-creates the account.
+        try (FakeDevice dev = new FakeDevice(); SimutClient client = new SimutClient(dev.config(0))) {
+            dev.script("/api/commit_all", 200, "{\"status\":\"ok\",\"reboot\":false,\"applied\":[\"users\"]}", null);
+            CommitResult res = client.setUserPermissions(5, SimutPermissions.RECOMMENDED_SERVICE_ACCOUNT);
+            assertTrue(res.applied().contains("users") && res.rejected().isEmpty(), "perm result: " + res);
+            List<FakeDevice.Received> got = dev.received("/api/commit_all");
+            assertTrue(got.size() == 1 && dev.commits.get() == 1, "exactly one commit, got " + got.size());
+            String expected = "{\"users\":{\"actions\":[{\"type\":\"perm\",\"id\":5,\"perms\":7433}]}}";
+            assertTrue(expected.equals(got.get(0).body()), "perm payload: " + got.get(0).body());
+            assertTrue(dev.lastCommitForm.keySet().equals(java.util.Set.of("_payload")),
+                "a live commit, without _dry, _nosave or _reboot: " + dev.lastCommitForm.keySet());
+        }
+    }
+
+    private static void testSetUserPermissionsRefusalsAreThrownAndUsersTypeNamesTheFirmware() throws Exception {
+        try (FakeDevice dev = new FakeDevice(); SimutClient client = new SimutClient(dev.config(0))) {
+            // A refusal of the bits (users.perms) or of the account (users.id) comes back with HTTP 200, as every refusal
+            dev.script("/api/commit_all", 200,
+                "{\"status\":\"ok\",\"reboot\":false,\"applied\":[],\"rejected\":[\"users.perms\"]}", null);
+            try {
+                client.setUserPermissions(5, SimutPermissions.ALL_BITS);
+                throw new AssertionError("users.perms must be thrown");
+            } catch (SimutRejectedException ex) {
+                assertTrue(ex.getRejectedFields().equals(List.of("users.perms")), "rejected: " + ex.getRejectedFields());
+                assertTrue(!ex.getMessage().contains("v3.1.0-pro"), "users.perms is not an old firmware: " + ex.getMessage());
+            }
+            // Firmware v3.0.4-pro has no perm action and answers users.type: the message says what that means
+            dev.script("/api/commit_all", 200,
+                "{\"status\":\"ok\",\"reboot\":false,\"applied\":[],\"rejected\":[\"users.type\"]}", null);
+            try {
+                client.setUserPermissions(5, SimutPermissions.PANEL_OPERATOR);
+                throw new AssertionError("users.type must be thrown");
+            } catch (SimutRejectedException ex) {
+                assertTrue(ex.getRejectedFields().equals(List.of("users.type")), "rejected: " + ex.getRejectedFields());
+                assertTrue(ex.getMessage().endsWith(" (the firmware has no perm action: it is older than v3.1.0-pro; there,"
+                    + " updateUserPermissions re-creates the account)"), "users.type must name the firmware and the way out: "
+                    + ex.getMessage());
+            }
+        }
+    }
+
+    private static void testNewPasswordOfDigestLengthIsRefusedBeforeAnyRequest() throws Exception {
+        // A field of 64 characters is a SHA-256 to the device's login page, and a current password of 64 UTF-8 bytes is one
+        // to /api/login_chpass over HTTPS on firmware v3.1.0-pro: neither is set, and nothing reaches the device.
+        String sixtyFour = "a".repeat(63) + "1";
+        String sixtyFourBytes = "a".repeat(61) + "é" + "1";
+        try (FakeDevice dev = new FakeDevice(); SimutClient client = new SimutClient(dev.config(0))) {
+            expectIae(() -> client.changeForcedPassword(sixtyFour), "changeForcedPassword with 64 characters");
+            expectIae(() -> client.changeForcedPassword(sixtyFourBytes), "changeForcedPassword with 64 UTF-8 bytes");
+            expectIae(() -> client.changePassword("server", "Server1234", sixtyFour), "changePassword with 64 characters");
+            assertTrue(dev.logins.get() == 0 && dev.loginInits.get() == 0 && dev.forcedChanges.get() == 0,
+                "a refused password must not reach the device: logins " + dev.logins.get() + ", nonces "
+                    + dev.loginInits.get() + ", changes " + dev.forcedChanges.get());
         }
     }
 

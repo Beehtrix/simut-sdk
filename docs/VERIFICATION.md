@@ -16,7 +16,7 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 | **Pipeline local (`python3 tools/ci_local.py`)** | **APROVADO** | 11/11 portões com o JDK 21.0.13.1 primeiro no `PATH`, antes de cada commit do ramo `release/0.1.0` em 2026-12-10, de `cf7fb0a` a `a0ed18e` (8 execuções): de 3 min 36 s a 4 min 23 s por execução, o aumento quase todo no portão 8 (de 5,2 s a 51,6 s), com os controles das figuras ([detalhes](#figuras-desenhadas-pelo-código-2026-12-10-host)). O teste `s16` do laboratório falhou uma vez em quatro execuções da suíte em 2026-12-09, com os scripts inalterados, e segue sem causa conhecida; nas 8 execuções de 2026-12-10, passou |
 | **Bancada física (Pico W `E6642815E34C1824`)** | **APROVADO em 2026-12-10** | Firmware `3.0.4-pro` (`release`) em `192.168.3.24:8080`, com o código da 0.1.0 (o de `670e47a`): verificação, revisão (o 5b não foi exercitado), limites de alarme 9 de 9, toque, NTP, a suíte HTTPS, a paridade do contrato por HTTP e por HTTPS e o exemplo Tomcat contra a placa, 13 de 13 ([detalhes](#medições-na-bancada-física-2026-12-10-pico-w-candidata-010)); flash restaurada byte a byte. As sessões de 2026-12-09 estão mais abaixo |
 | **Bancada física (Pico 2 W `6A73539D612923CA`)** | APROVADO em 2026-12-08, antes da revisão | Firmware `3.0.4-pro` (`releasetwo`) em `http://192.168.3.33:8080`, flash restaurada byte a byte |
-| **Exemplo Tomcat 11 + PostgreSQL** | **APROVADO em 2026-12-10** | `run_e2e.py`: 155/155 checagens no Tomcat 11.0.30 com JDK 21.0.13.1, PostgreSQL 16.16 e 18.7 e o simulador como aparelho, com três ciclos de undeploy e redeploy em cada ([detalhes](#preparação-da-010-2026-12-10-host)); contra a Pico W, 13 de 13 ([detalhes](#medições-na-bancada-física-2026-12-10-pico-w-candidata-010)) |
+| **Exemplo Tomcat 11 + PostgreSQL** | **APROVADO em 2026-12-12** | `run_e2e.py` com o simulador na v3.1.0-pro: 155/155 checagens no Tomcat 11.0.30 com JDK 21.0.13.1, PostgreSQL 16.16 e 18.7, com três ciclos de undeploy e redeploy em cada; na v3.0.4-pro, 78/78 com o PostgreSQL 18.7. Contra a Pico W com a v3.1.0-pro, 13 de 13 ([detalhes](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)); com a v3.0.4-pro, 13 de 13 em 2026-12-10 ([detalhes](#medições-na-bancada-física-2026-12-10-pico-w-candidata-010)) |
 | **Figuras da documentação** | **APROVADO em 2026-12-10** | Quatro figuras desenhadas por `tools/diagramas.py` a partir do código, em 70 lugares de 8 documentos; o portão 8 refaz cada uma, compara o texto e confere cada lugar ([detalhes](#figuras-desenhadas-pelo-código-2026-12-10-host)) |
 | **Build Maven** | **APROVADO** | Maven 3.9.16 com o JDK 21.0.13.1 do ambiente suportado (2026-12-09, offline, 3 s) e com o JDK 17.0.21.1 (`de7712d`), cada um apontado por `JAVA_HOME`; o `pom.xml` usa as flags do CI |
 | **Assinatura com a chave de release** | **APROVADO em 2026-12-10** | `7B15 AC1A 4822 C9CE 9370  FA39 DA33 3BAE BAC5 64BA`: com a chave e a senha só pelo ambiente, como no CI, o `mvn -Prelease verify` assinou os 4 arquivos, e a chave baixada do `keyserver.ubuntu.com` num chaveiro vazio conferiu os 4 ([detalhes](#preparação-da-010-2026-12-10-host)) |
@@ -25,7 +25,7 @@ Os commits citados aqui são do histórico anterior a 2026-12-10, que citava o f
 
 ### O que ainda não rodou
 
-- **A v3.1.0-pro na Pico 2 W e o exemplo Tomcat contra uma placa com ela:** a bancada de 2026-12-12 rodou na Pico W, sem o exemplo ([detalhes](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)).
+- **A v3.1.0-pro na Pico 2 W:** a bancada de 2026-12-12, com o exemplo, rodou na Pico W ([detalhes](#medições-na-bancada-física-2026-12-12-pico-w-v310-pro)).
 - **O exemplo Tomcat 11 + PostgreSQL no pacote `tomcat11` do Ubuntu:** os arneses usam o tarball da Apache ([detalhes](#exemplo-tomcat-11--postgresql-2026-12-09-host-e-simulador)).
 - **A Pico 2 W:** a última bancada nela foi em 2026-12-08, antes das três revisões e da preparação da 0.1.0.
 - **As correções da revisão de 2026-12-10, uma a uma, na placa:** o prazo e o teto das respostas, o fechamento em paralelo, a recusa de redirecionamento e a recusa de um serial diferente foram provados contra aparelhos falsos ([detalhes](#preparação-da-010-2026-12-10-host)). Na placa rodou o caminho feliz: as suítes e o exemplo rodaram com elas no código, e o exemplo, que cadastra a placa pelo serial, entrou com a conferência ligada.
@@ -147,7 +147,33 @@ O ramo `compat/simut-pro-3.1.0` acompanha o simut-pro v3.1.0-pro, de 2026-12-12,
   - a placa voltou em HTTP em 27,4 s, como `SIM0025`, na v3.0.4-pro;
   - a restauração desfez as senhas da bancada, o certificado, o DNS falso e o `log_n` gravado.
 - **Segredos:** as quatro senhas da sessão (a temporária do admin, a nova do admin e as duas da `server`) ficaram em arquivos `0600` e chegaram aos testes por variável de ambiente. A varredura dos 19 arquivos da sessão e dos 154 de `java/target` não achou nenhuma delas; o controle positivo achou a que foi plantada.
-- **O que não rodou:** o exemplo Tomcat contra a placa e a Pico 2 W.
+- **Exemplo Tomcat 11 + PostgreSQL contra a placa:** veio numa segunda gravação da v3.1.0-pro, no mesmo dia, pedida depois da primeira bancada.
+  - **Imagem:** a mesma, compilada de novo da tag, saiu com o mesmo SHA-256 da primeira (`9f291e5c…`).
+  - **Cópia da flash:** feita antes, com duas leituras idênticas, SHA-256 `dd2b048171df1d5da4e1cbbc480f127488b831ab15bb0942f503180f4c500f3f`. Difere da primeira porque a placa gravou histórico e log entre as duas bancadas. Ela voltou em 24,7 s.
+  - **Provisionamento pelo SDK, como no MANUAL §2:**
+    - a `server` estava na posição 4, com 7433 e sem PIN, como a primeira partida a cria;
+    - o admin concluiu a troca obrigatória dele, deu a `CALIB` à `server` (7945) e fez o reset dela;
+    - a `server` entrou com a senha de uso único de 8 caracteres e concluiu a troca.
+  - **Primeira execução, reprovada pelo README do exemplo:**
+    - a configuração da placa trazia a telemetria com TLS (`t_sec` `true`), e o passo 7 não o desligava;
+    - a placa abriu TLS com o Tomcat, que fala HTTP simples, e o log dele mostrou `Invalid character found in method name [0x160x030x01...]`, com `400` às cinco tentativas;
+    - o passo 7 agora manda `"t_transport":0,"t_sec":false` com o destino, e diz o que conferir.
+    - Desligar o TLS reiniciou a placa uma vez (`reboot_for` `["mqtt"]`, a classe que o firmware dá à troca de transporte e de TLS).
+  - **Segunda execução:** parou no login logo depois desse reinício, por causa do arnês. Ele chamava o `login_init` antes de a placa cair, e o nonce, emitido pela partida antiga, não valia na nova. O arnês agora espera a queda e a volta.
+  - **Terceira execução, 13 de 13**, com o Tomcat 11.0.30 e o JDK 21.0.13.1 no endereço da rede local, o PostgreSQL 18.7 e a conta de serviço `server`:
+    - o destino novo entrou sem reinício (`applied` `telemetry`), e `/api/config` mostrou `t_transport` 0 e `t_sec` `false`;
+    - a telemetria da placa chegou ao banco: 8 leituras em 8 canais, num `POST` vindo de `192.168.3.24`;
+    - o `X-SIMUT-Cfg` equalizou o banco com a placa: CRC `FB01EBE4`, 5 sensores ativos e 6 contas, a `server` entre elas;
+    - o `PUT` de limites, com o token, mudou a placa (`temp` de 0,9 a 1,0 para −0,1 a 2,0, `applied: ["alarms"]`), e os limites voltaram ao banco pelo webhook;
+    - a 2ª linha entregou `maint_on` e `maint_off` para a janela aberta e fechada pela API, e nenhum `alarm_lim` pela mudança de limite feita pela API;
+    - o undeploy não deixou thread do SDK nem class loader (4 threads e 1 loader antes; nenhum depois), e os logs do Tomcat não têm linha `SEVERE`.
+  - **Restauração:** a carga levou 31,2 s, e a releitura saiu idêntica byte a byte; a placa voltou em 23,7 s, como `SIM0025`.
+  - **Segredos:** a varredura dos 42 arquivos da rodada, com os logs do Tomcat, e do log do `run_e2e.py` não achou nenhuma das três senhas; o controle positivo achou a plantada.
+- **`run_e2e.py` com o simulador na v3.1.0-pro:**
+  - A primeira rodada deu 153 de 155: a checagem de equalização esperava 2 contas, e a v3.1.0-pro tem também a `server`.
+  - O arnês agora espera as contas da versão que o simulador diz reproduzir e ganhou `--firmware`.
+  - Depois disso, 155 de 155 na v3.1.0-pro, com o PostgreSQL 16.16 e 18.7, e 78 de 78 na v3.0.4-pro, com o 18.7.
+- **O que não rodou:** a Pico 2 W.
 
 ## Publicação da 0.1.0 (2026-12-10)
 

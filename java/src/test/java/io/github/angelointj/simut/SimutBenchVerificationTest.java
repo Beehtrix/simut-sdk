@@ -120,6 +120,30 @@ public final class SimutBenchVerificationTest {
             CreatedUser opUpdated = srv.updateUserPermissions(opId, "sdkop", SimutPermissions.PANEL_OPERATOR_LIMITS, pin2);
             assertTrue(!opUpdated.pinRejected(), "Re-created user PIN must succeed");
             int opUpdatedId = srv.listUsers().stream().filter(u -> "sdkop".equals(u.name())).findFirst().orElseThrow().id();
+            String fw = st.version();
+            if (atLeast(fw, 3, 1, 0)) {
+                // v3.1.0-pro: perm changes the bits and keeps the PIN; the server adds only bits it holds (7945 has no
+                // FILE_READ), never touches slot 0 or itself, and nobody deletes it, gives it a PIN or takes its name.
+                srv.setUserPermissions(opUpdatedId, SimutPermissions.PANEL_OPERATOR);
+                SimutUser afterPerm = srv.listUsers().stream().filter(u -> u.id() == opUpdatedId).findFirst().orElseThrow();
+                assertTrue(afterPerm.perms() == SimutPermissions.PANEL_OPERATOR && Boolean.TRUE.equals(afterPerm.hasPin()),
+                    "perm must change the bits and keep the PIN: " + afterPerm);
+                int serverId = srv.listUsers().stream().filter(u -> "server".equals(u.name())).findFirst().orElseThrow().id();
+                expectRefused(() -> srv.setUserPermissions(opUpdatedId, SimutPermissions.PANEL_OPERATOR | SimutPermissions.FILE_READ),
+                    "users.perms", "a bit the server lacks");
+                expectRefused(() -> srv.setUserPermissions(0, SimutPermissions.PANEL_OPERATOR), "users.id", "perm on the admin");
+                expectRefused(() -> srv.setUserPermissions(serverId, SimutPermissions.RECOMMENDED_SERVICE_ACCOUNT), "users.id",
+                    "perm on itself");
+                expectRefused(() -> srv.deleteUser(serverId), "users.id", "deleting server");
+                expectRefused(() -> srv.setUserPin(serverId, pin1), "users.id", "a PIN for server");
+                expectRefused(() -> srv.createUser("SERVER", SimutPermissions.PANEL_OPERATOR, null), "users.name", "a second server");
+                System.out.println("BENCH STEP 2b OK (" + fw + "): perm kept the PIN; users.perms, users.id x4 and users.name refused");
+            } else {
+                String msg = expectRefused(() -> srv.setUserPermissions(opUpdatedId, SimutPermissions.PANEL_OPERATOR), "users.type",
+                    "perm on " + fw);
+                assertTrue(msg.contains("older than v3.1.0-pro"), "users.type must name the firmware: " + msg);
+                System.out.println("BENCH STEP 2b OK (" + fw + "): perm refused with users.type");
+            }
             srv.deleteUser(opUpdatedId);
             srv.deleteUser(op2Id);
             System.out.println("BENCH STEP 2 OK: users, PIN, duplicate PIN, chpass (Latin-1), reset, perms, delete");
@@ -219,6 +243,17 @@ public final class SimutBenchVerificationTest {
             throw new IllegalStateException("Missing required env var: " + key);
         }
         return v;
+    }
+
+    /** Runs the call, which the board must refuse with {@code field} among the rejected ones, and returns the message. */
+    private static String expectRefused(Runnable call, String field, String what) {
+        try {
+            call.run();
+        } catch (SimutException.SimutRejectedException ex) {
+            assertTrue(ex.getRejectedFields().contains(field), what + ": expected " + field + ", got " + ex.getRejectedFields());
+            return ex.getMessage();
+        }
+        throw new AssertionError(what + ": expected a refusal with " + field);
     }
 
     /** Whether a firmware version such as {@code "3.1.0-pro"} is at least {@code major.minor.patch}. */

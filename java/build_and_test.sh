@@ -63,7 +63,7 @@ cleanup() {
 trap cleanup EXIT
 
 # The SDK supports every firmware the simulator reproduces, so the integration suite runs against each of them; the
-# suite checks first that the simulator reports the version it was started as.
+# suite checks, before any test that differs by version, that the simulator reports the version it was started as.
 run_integration() {
     local firmware="$1"
     local port

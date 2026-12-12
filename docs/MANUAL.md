@@ -68,7 +68,7 @@ Depois do login e das chamadas, a equalização: o aparelho envia o `POST` com o
 
 - **Contrato OpenAPI 3.1** ([`../openapi/simut-api.yaml`](../openapi/simut-api.yaml)): 16 operações, 47 schemas e o webhook `alarmLineEvent`, validados contra JSON Schema 2020-12.
 - **Simulador local** ([`../simulator/README.md`](../simulator/README.md)): servidor em Python 3 stdlib (zero dependências externas) + Docker Compose com dois aparelhos virtuais e rotas `/_sim/*` para injeção de falhas e simulação do display.
-- **SDK Java sem dependências** ([`../java/README.md`](../java/README.md)): `simut-sdk-0.2.0.jar` (58.643 B com o `javac` 21.0.13.1, medido em 2026-12-12), compilado com `--release 17` (as três suítes de `build_and_test.sh`, compiladas pelo `javac` 21, passaram nos runtimes 21.0.13, o do ambiente suportado, 17.0.21 e 25.0.5 em 2026-12-09), usando apenas `java.net.http.HttpClient` e parser/escritor JSON RFC 8259 próprios.
+- **SDK Java sem dependências** ([`../java/README.md`](../java/README.md)): `simut-sdk-0.2.0.jar` (58.643 B quando o `build_and_test.sh` o monta com o `javac` 21.0.13.1, e 68.937 B o do Maven Central, que leva as informações de depuração completas e o pom; medidos em 2026-12-12), compilado com `--release 17` (as três suítes de `build_and_test.sh`, compiladas pelo `javac` 21, passaram nos runtimes 21.0.13, o do ambiente suportado, 17.0.21 e 25.0.5 em 2026-12-09), usando apenas `java.net.http.HttpClient` e parser/escritor JSON RFC 8259 próprios.
 
 ---
 

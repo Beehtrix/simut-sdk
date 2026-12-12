@@ -8,9 +8,11 @@ info:
     senhas, PIN do painel, leitura/renomeação de sensores, limites de alarme, manutenção
     e equalização servidor ↔ display).
 
-    Descreve o firmware simut-pro v3.0.4-pro, a primeira versão suportada; firmware anterior
-    não é suportado. A versão deste contrato é a do simut-sdk que o traz, e cada versão nova
-    do firmware que o SDK passar a suportar atualiza o contrato junto.
+    Descreve o firmware simut-pro **v3.0.4-pro**, a primeira versão suportada, e a **v3.1.0-pro**
+    (de 2026-12-12); firmware anterior à v3.0.4-pro não é suportado. Onde as duas
+    diferem, o texto marca a versão de cada comportamento; o que não traz marca vale nas duas.
+    A versão deste contrato é a do simut-sdk que o traz, e cada versão nova do firmware que o
+    SDK passar a suportar atualiza o contrato junto.
 
     ### Regras operacionais do aparelho (RP2040 / RP2350)
     - **Uma requisição por vez por aparelho:** o SIMUT atende em fila única. Não envie
@@ -280,6 +282,10 @@ paths:
         `Authorization: Bearer <token>`) de uma conta com troca pendente, a resposta é `409`, antes desta rota.
         - **Em HTTP:** `oldpass` e `newpass` vão em SHA-256 hex (64 chars, Latin-1).
         - **Em HTTPS:** `oldpass` e `newpass` vão em texto puro UTF-8 (mesma política de força).
+        - **Em HTTPS, `oldpass` de 64 bytes (v3.1.0-pro):** o firmware v3.1.0-pro toma um `oldpass`
+          de exatamente 64 bytes, contados no UTF-8 recebido, como o SHA-256 da senha atual, como a página de
+          login do aparelho faz com um campo de senha de 64 caracteres; qualquer outro tamanho é transformado em hash como
+          antes. A v3.0.4-pro sempre transformava em hash o `oldpass` recebido por HTTPS.
       security: []
       requestBody:
         required: true
@@ -365,6 +371,26 @@ paths:
       description: |
         Retorna as contas ativas (slots `0..31`, podendo conter lacunas). O campo `pin`
         indica apenas se a conta possui PIN (nunca o valor) e é omitido em builds sem painel.
+
+        **Conta `server` (v3.1.0-pro).** Todo aparelho tem uma conta chamada `server`:
+        - **Criação:** a carga da configuração a cria se ela faltar, no primeiro slot livre a partir
+          de 1 (num aparelho de fábrica, o slot 2, depois de `admin` e `viewer`). Ela nasce com `perms`
+          `7433`, uma senha aleatória que ninguém conhece, troca de senha obrigatória no primeiro login
+          e sem PIN de painel.
+        - **Adoção:** uma conta chamada `server` (em qualquer caixa) criada à mão antes da atualização
+          é adotada: mantém a senha e as permissões e perde o PIN. Se houver duas, vale a de slot menor,
+          e a outra é uma conta comum.
+        - **Sem slot livre:** com os 32 slots ocupados, a conta não é criada.
+        - **Lista e login:** aparece nesta lista como qualquer conta. O login compara os nomes por
+          igualdade exata, então a conta entra como `server`.
+        - **Proteções:** `del` e `pin` sobre ela respondem `users.id` a qualquer chamador, e `reset`
+          só é permitido a um admin ou a ela mesma; só um admin muda os bits dela com `perm`. `add`
+          com o nome `server`, em qualquer caixa, responde `users.name`, como acontece com `admin`.
+        - **Como a plataforma obtém a senha:** um admin envia `{"type":"reset","id":<slot do server>}`
+          em `POST /api/commit_all`, e o `creds` da resposta traz uma senha de uso único de 8 caracteres.
+          A plataforma entra com ela, e as rotas `/api/*` respondem `409`, fora as isentas da barreira de troca de senha, até `POST /api/force_chpass`.
+
+        Na v3.0.4-pro nada disso existe: uma conta chamada `server` é uma conta comum.
       responses:
         "200":
           description: Lista de contas ativas
@@ -416,6 +442,10 @@ paths:
       description: |
         Segredos como `t_key` retornam mascarados (ex.: `abcd***` ou `***`). Nunca reenvie
         o valor mascarado em `commit_all` caso não queira alterá-lo — omita o campo.
+
+        **`t_port` e `log_n`.** `t_port` volta como está guardada, e não como a porta resolvida na
+        conexão: na v3.1.0-pro ela pode ser `0`, a porta própria do transporte. `log_n` (v3.1.0-pro) é o
+        número de arquivos de 4 KB do registro de eventos; a v3.0.4-pro não o envia.
       responses:
         "200":
           description: Configuração completa persistida
@@ -482,6 +512,31 @@ paths:
 
         O campo de formulário `_payload` deve conter uma string JSON de até **6.144 bytes**
         em **UTF-8 direto** (sem escapes `\uXXXX`), seguindo o schema `CommitPayload`.
+
+        **Ações de `users` (todas as versões).** Cada pedido leva até **16** ações em `users.actions`.
+        A 17ª e as seguintes são descartadas sem recusa, e `rejected` não as nomeia: confira o
+        resultado com `GET /api/users`. Uma ação recusada volta em `rejected` como `users.<campo>`
+        (por exemplo `users.id`, `users.name`, `users.perms`, `users.type`), dentro de HTTP `200`.
+
+        **Ação `perm` (v3.1.0-pro).** `{"type":"perm","id":<1..31>,"perms":<0..8191>}` grava os bits de
+        permissão de uma conta e mais nada, sem reiniciar o aparelho. Quem pode mudar quem, e as
+        recusas, estão em `UserActionPerm`. A v3.0.4-pro não conhece a ação e responde `users.type`.
+
+        **Conta `server` (v3.1.0-pro).** Todo aparelho tem uma conta chamada `server` (a criação e a
+        adoção estão em `GET /api/users`). Nesta rota:
+        - `del` e `pin` sobre ela respondem `users.id` a qualquer chamador.
+        - `reset` só é permitido a um admin ou a ela mesma; para qualquer outro chamador responde
+          `users.id`. O `reset` por um admin é como a plataforma obtém a senha dela: o `creds` da
+          resposta traz uma senha de uso único de 8 caracteres, a plataforma entra com ela, e as rotas
+          `/api/*` respondem `409`, fora as isentas da barreira de troca de senha, até `POST /api/force_chpass`.
+        - Só um admin muda os bits dela com `perm`.
+        - `add` com o nome `server`, em qualquer caixa, responde `users.name`, como acontece com `admin`.
+
+        Na v3.0.4-pro nada disso existe: uma conta chamada `server` é uma conta comum.
+
+        **`sys.t_port` e `sys.log_n` (v3.1.0-pro).** `t_port` aceita `0..65535` e `""`. `log_n` aceita
+        `2..64`, e um valor dentro da faixa e diferente do guardado responde `"reboot": true` e
+        `"reboot_for": ["web"]`. O que cada campo faz, e o que a v3.0.4-pro faz, está em `CommitPayload`.
       requestBody:
         required: true
         content:
@@ -1406,12 +1461,29 @@ components:
           type: integer
         s_int:
           type: integer
+        log_n:
+          type: integer
+          minimum: 2
+          maximum: 64
+          description: >-
+            **v3.1.0-pro.** Número de arquivos de 4 KB do registro de eventos, de `2` a `64`; o valor de fábrica
+            é `6`. Numa placa que nunca o gravou, o aparelho guarda `0` e devolve `6`. A v3.0.4-pro não envia este
+            campo, e por isso ele não é obrigatório.
         t_transport:
           type: integer
         t_sec:
           type: boolean
         t_cert:
           type: boolean
+        t_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          description: >-
+            Porta de destino da telemetria, como está guardada: `0` (o valor de fábrica da v3.1.0-pro) quer dizer a
+            porta própria do transporte, e este campo nunca traz a porta resolvida na conexão (80 em HTTP, 443 em
+            HTTPS, 1883 em MQTT, 8883 em MQTTS). Na v3.0.4-pro o valor ia de `1` a `65535` e o de fábrica era `80`;
+            um `80` já salvo continua `80` depois da atualização.
         ntp_enabled:
           type: boolean
         now_epoch:
@@ -1472,7 +1544,7 @@ components:
           minLength: 1
           maxLength: 15
           x-max-bytes: 15
-          description: "1..15 bytes (UTF-8; `maxLength` conta caracteres e o firmware conta bytes), sem caracteres <32, '\"' ou '\\', não pode ser 'admin'"
+          description: "1..15 bytes (UTF-8; `maxLength` conta caracteres e o firmware conta bytes), sem caracteres <32, '\"' ou '\\', não pode ser 'admin'. Na v3.1.0-pro também não pode ser 'server', em qualquer caixa: a ação responde `users.name`, como com 'admin'. Na v3.0.4-pro 'server' é um nome comum e vale, por isso o schema não o recusa."
         perms:
           type: integer
           minimum: 0
@@ -1487,6 +1559,10 @@ components:
       type: object
       required: [type, id, pin]
       additionalProperties: false
+      description: >-
+        Define ou remove o PIN do painel de uma conta. Na v3.1.0-pro, sobre a conta `server` a ação responde
+        `users.id` a qualquer chamador; na v3.0.4-pro `server` é uma conta comum. A conta `server` está descrita
+        em `GET /api/users`.
       properties:
         type:
           type: string
@@ -1504,6 +1580,14 @@ components:
       type: object
       required: [type, id]
       additionalProperties: false
+      description: |
+        Apaga (`del`) ou reseta (`reset`) uma conta.
+
+        **Conta `server` (v3.1.0-pro).** `del` sobre ela responde `users.id` a qualquer chamador. `reset` só é
+        permitido a um admin ou a ela mesma, e para qualquer outro chamador responde `users.id`. É pelo `reset` de
+        um admin que a plataforma obtém a senha dela: o `creds` da resposta traz uma senha de uso único de 8
+        caracteres, a plataforma entra com ela, e as rotas `/api/*` respondem `409`, fora as isentas da barreira de troca de senha, até `POST /api/force_chpass`.
+        Na v3.0.4-pro `server` é uma conta comum. A conta `server` está descrita em `GET /api/users`.
       properties:
         type:
           type: string
@@ -1514,11 +1598,48 @@ components:
           maximum: 31
           description: "`id: 0` (admin) não pode ser apagado nem resetado pela API."
 
+    UserActionPerm:
+      type: object
+      required: [type, id, perms]
+      additionalProperties: false
+      description: |
+        **v3.1.0-pro.** Grava os bits de permissão de uma conta e mais nada: a senha, a troca de senha
+        obrigatória e o PIN ficam como estão. Não reinicia o aparelho, e a sessão web aberta da conta alvo
+        passa a ter os bits novos na próxima requisição dela. Um `perms` ausente é recusado, nunca lido como `0`.
+
+        Quem pode mudar quem:
+        - **Admin** (o slot 0 ou uma conta com `0xFFFF`): qualquer conta, menos o slot 0 e a sua própria, e
+          pode gravar qualquer um dos 13 bits.
+        - **Conta `server`:** qualquer conta, menos a sua própria e a de um admin. Remove qualquer bit e só
+          acrescenta bits que ela mesma tem.
+        - **Qualquer outra conta com `PERM_USER_MGR`:** só contas cujos bits estejam todos dentro dos dela,
+          nunca o admin, a conta `server` nem ela mesma. Remove qualquer bit e só acrescenta bits que ela
+          mesma tem.
+
+        Só um admin muda os bits da conta `server`. A recusa vem em HTTP `200`, em `rejected`: `users.id`
+        quando a recusa é da conta, `users.perms` quando é dos bits. A v3.0.4-pro não conhece a ação e
+        responde `users.type`.
+      properties:
+        type:
+          type: string
+          const: perm
+        id:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: "Slot da conta alvo. O slot 0 (admin) nunca é alvo de `perm`."
+        perms:
+          type: integer
+          minimum: 0
+          maximum: 8191
+          description: "Os 13 bits de permissão que a conta passa a ter (`0..8191`; a lista está em `UserAccount.perms`). Obrigatório: um `perms` ausente é recusado, nunca lido como `0`."
+
     UserAction:
       oneOf:
         - $ref: "#/components/schemas/UserActionAdd"
         - $ref: "#/components/schemas/UserActionPin"
         - $ref: "#/components/schemas/UserActionById"
+        - $ref: "#/components/schemas/UserActionPerm"
 
     SlotEditItem:
       type: object
@@ -1602,6 +1723,9 @@ components:
               type: array
               minItems: 1
               maxItems: 16
+              description: >-
+                Até 16 ações por pedido, em todas as versões do firmware. A 17ª e as seguintes são descartadas
+                sem recusa, e `rejected` não as nomeia: confira o resultado com `GET /api/users`.
               items:
                 $ref: "#/components/schemas/UserAction"
         slots:
@@ -1644,6 +1768,32 @@ components:
             pin_alpha:
               type: integer
               enum: [0, 1]
+            t_port:
+              description: >-
+                Porta de destino da telemetria. **v3.1.0-pro:** aceita `0..65535` e `""` (que o firmware lê como
+                `0`). `0` é a porta própria do transporte, resolvida na hora da conexão a partir de `t_transport` e
+                `t_sec`: 80 em HTTP, 443 em HTTPS, 1883 em MQTT e 8883 em MQTTS; o valor de fábrica é `0`. Qualquer
+                outro valor (`65536`, `-1`, `"abc"`, `null`) vai para `rejected` como `t_port`, e o valor guardado
+                fica. **v3.0.4-pro:** aceitava `1..65535` e recusava `""` e `0`; o valor de fábrica era `80`, e um
+                `80` já salvo continua `80` depois da atualização.
+              oneOf:
+                - type: integer
+                  minimum: 0
+                  maximum: 65535
+                - type: string
+                  const: ""
+            log_n:
+              type: integer
+              minimum: 2
+              maximum: 64
+              description: >-
+                **v3.1.0-pro.** Número de arquivos de 4 KB do registro de eventos, de `2` a `64`; o valor de fábrica
+                é `6`. Um valor fora da faixa responde `"rejected": ["log_n"]`: o valor guardado não muda e o aparelho
+                não reinicia por causa dele. Um valor dentro da faixa e diferente do guardado responde `"reboot": true`
+                e `"reboot_for": ["web"]`, e no boot o aparelho apaga os arquivos que passam do número; o mesmo valor
+                não muda nada. O aparelho decide comparando o que guarda, que é `0` até a primeira gravação: numa placa
+                que nunca gravou `log_n`, até o `6` que `GET /api/config` mostra reinicia uma vez. Não reenvie `log_n`
+                sem querer mudá-lo.
           additionalProperties: true
         net:
           type: object

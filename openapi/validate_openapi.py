@@ -210,6 +210,35 @@ _SHA256_HEX = "0123456789abcdef" * 4  # 64 hex digits: what `pass`, `oldpass` an
 # the seven the contract lists.
 LICENSE_LOCKED_BODY = {"error": "License required", "licensed": False, "verdict": "WRONG_BOARD"}
 
+# What GET /api/config answers on each firmware, built from the fields the contract describes and not captured from a board.
+# v3.1.0-pro sends log_n (6, the factory value) and the stored t_port, which is 0 when the transport's own port is meant
+# (the factory value), never the port resolved at connection time; v3.0.4-pro sends no log_n, and its t_port was 1..65535
+# with 80 as the factory value. Fields of the real body that the contract leaves open (the telemetry destination, h_int) are
+# not listed: ConfigResponse accepts them. The negative samples of log_n and t_port below start from the v3.1.0-pro body, so
+# each differs from a valid one by that one field.
+CONFIG_V310_BODY: dict[str, Any] = {
+    "name": "simut",
+    "tz": -3,
+    "log": True,
+    "log_n": 6,
+    "res": 12,
+    "s_int": 2000,
+    "t_transport": 0,
+    "t_sec": False,
+    "t_cert": False,
+    "t_port": 0,
+    "ntp_enabled": True,
+    "now_epoch": 1790164800,
+    "pin_min": 4,
+    "pin_max": 8,
+    "pin_kb": 3,
+    "pin_alpha": 0,
+    "t_key": "simu***",
+    "serial": "6A73539D612923CA",
+    "sensors": [{"hwid": "STM0009", "active": True, "hum": False, "press": False, "dec": [2, 1, 1]}],
+}
+CONFIG_V304_BODY: dict[str, Any] = {**{k: v for k, v in CONFIG_V310_BODY.items() if k != "log_n"}, "t_port": 80}
+
 # The answers of the board that have one fixed shape and that the contract closes (additionalProperties: false): the
 # schema, the body the board sends and, for each property that is a constant of the firmware, a value it never sends.
 # Every field of these bodies is required. A row gives POSITIVE_CASES its body and NEGATIVE_CASES, through
@@ -455,6 +484,29 @@ POSITIVE_CASES: list[tuple[SampleTarget, Any]] = [
     (COMMIT_ALL_FORBIDDEN, {"error": "Forbidden"}),
     (COMMIT_ALL_FORBIDDEN, {"error": "Forbidden", "section": "net"}),
     (COMMIT_ALL_FORBIDDEN, LICENSE_LOCKED_BODY),
+    # What v3.1.0-pro adds (written from the contract of that version, not captured from a board). The `perm` action sits on
+    # both edges of its two ranges (id 1..31, perms 0..8191) and is aimed at UserAction, so that dropping `perm` from the
+    # union is seen too; once more inside a commit_all payload, with the perms 7433 that the `server` account is created with.
+    ("UserAction", {"type": "perm", "id": 1, "perms": 0}),
+    ("UserAction", {"type": "perm", "id": 31, "perms": 8191}),
+    ("CommitPayload", {"users": {"actions": [{"type": "perm", "id": 2, "perms": 7433}]}}),
+    # `server` is an ordinary name on v3.0.4-pro, which the contract also describes, so no schema may refuse it, in any case:
+    # v3.1.0-pro refuses it with users.name in `rejected`, and the contract says so in words.
+    ("UserActionAdd", {"type": "add", "name": "server"}),
+    ("UserActionAdd", {"type": "add", "name": "SERVER"}),
+    # sys.t_port of v3.1.0-pro: 0 (the transport's own port), "" (the firmware reads it as 0) and the top of the range.
+    ("CommitPayload", {"sys": {"t_port": 0}}),
+    ("CommitPayload", {"sys": {"t_port": ""}}),
+    ("CommitPayload", {"sys": {"t_port": 65535}}),
+    # sys.log_n of v3.1.0-pro, both ends of 2..64.
+    ("CommitPayload", {"sys": {"log_n": 2}}),
+    ("CommitPayload", {"sys": {"log_n": 64}}),
+    # GET /api/config: the v3.1.0-pro body (log_n and a stored t_port of 0), the v3.0.4-pro body (no log_n, so it is not required,
+    # and the t_port of 80 that a saved 80 keeps), and the other ends of both ranges.
+    ("ConfigResponse", CONFIG_V310_BODY),
+    ("ConfigResponse", CONFIG_V304_BODY),
+    ("ConfigResponse", {**CONFIG_V310_BODY, "log_n": 2, "t_port": 65535}),
+    ("ConfigResponse", {**CONFIG_V310_BODY, "log_n": 64}),
     # The body of each closed answer, on the schema of its own (its negative samples differ from it by one change).
     *[(schema, body) for schema, body, _ in CLOSED_ANSWERS],
 ]
@@ -478,7 +530,7 @@ NEGATIVE_CASES: list[tuple[str, SampleTarget, Any, str]] = [
     ("forbidden_license_incomplete", "ForbiddenError", {"error": "License required"}, "403 de licença sem licensed e verdict"),
     # id 0 is the admin account: the API deletes and resets every other one, never that one (WebManager_Commit.cpp).
     ("admin_id_zero", "UserAction", {"type": "reset", "id": 0}, "reset da conta admin (id 0)"),
-    ("user_action_type", "UserAction", {"type": "promote", "id": 3}, "ação de usuário que não é add, pin, del nem reset"),
+    ("user_action_type", "UserAction", {"type": "promote", "id": 3}, "ação de usuário que não é add, pin, del, reset nem perm"),
     # The 16-entry ceilings of every list a client sends (the board answers 400 past them, or ignores the rest).
     ("max_items", "CommitPayload", {"slots": {"s": [{"i": 0}] * 17}}, "17 slots em um commit_all"),
     ("max_items", "CommitPayload", {"users": {"actions": [{"type": "pin", "id": 3, "pin": ""}] * 17}}, "17 ações de usuário"),
@@ -581,6 +633,33 @@ NEGATIVE_CASES: list[tuple[str, SampleTarget, Any, str]] = [
         {"error": "License required"},
         "403 de licença do commit_all sem licensed e verdict",
     ),
+    # The `perm` action of v3.1.0-pro, aimed at UserAction (the union a commit_all payload uses). Each sample differs from a valid
+    # `perm` by one change, so removing the restriction that states it lets the sample through: a field missing (an absent
+    # perms is refused, never read as 0), perms 8192, the admin slot, the slot after the last, an extra property and a type
+    # that is none of the five with the body of `perm`.
+    ("required_fields", "UserAction", {"type": "perm", "id": 3}, "perm sem perms (um perms ausente nunca é lido como 0)"),
+    ("required_fields", "UserAction", {"type": "perm", "perms": 1}, "perm sem id"),
+    ("required_fields", "UserAction", {"id": 3, "perms": 1}, "perm sem type"),
+    ("perms_ceiling", "UserAction", {"type": "perm", "id": 3, "perms": 8192}, "perm com perms acima de 8191"),
+    ("admin_id_zero", "UserAction", {"type": "perm", "id": 0, "perms": 1}, "perm na conta admin (id 0)"),
+    ("user_id_ceiling", "UserAction", {"type": "perm", "id": 32, "perms": 1}, "perm com id acima de 31"),
+    ("closed_shapes", "UserAction", {"type": "perm", "id": 3, "perms": 1, "unexpected": 1}, "propriedade a mais em perm"),
+    ("user_action_type", "UserAction", {"type": "promote", "id": 3, "perms": 1}, "type fora dos cinco, com o corpo de perm"),
+    # sys.log_n of v3.1.0-pro is 2..64 (commit_all answers rejected: ["log_n"] outside it), and GET /api/config never sends a value
+    # outside it. The samples of GET /api/config start from a whole valid body, so that only log_n or t_port is wrong in them.
+    ("log_n_range", "CommitPayload", {"sys": {"log_n": 1}}, "log_n abaixo de 2"),
+    ("log_n_range", "CommitPayload", {"sys": {"log_n": 65}}, "log_n acima de 64"),
+    ("log_n_range", "ConfigResponse", {**CONFIG_V310_BODY, "log_n": 1}, "log_n abaixo de 2 em GET /api/config"),
+    ("log_n_range", "ConfigResponse", {**CONFIG_V310_BODY, "log_n": 65}, "log_n acima de 64 em GET /api/config"),
+    # sys.t_port of v3.1.0-pro is 0..65535 or "": anything else (65536, -1, "abc", null) goes to rejected as t_port. GET /api/config
+    # sends the stored integer, so the "" that a request may carry is not a value of the answer.
+    ("t_port", "CommitPayload", {"sys": {"t_port": -1}}, "t_port abaixo de 0"),
+    ("t_port", "CommitPayload", {"sys": {"t_port": 65536}}, "t_port acima de 65535"),
+    ("t_port", "CommitPayload", {"sys": {"t_port": "abc"}}, 't_port com texto que não é ""'),
+    ("t_port", "CommitPayload", {"sys": {"t_port": None}}, "t_port null"),
+    ("t_port", "ConfigResponse", {**CONFIG_V310_BODY, "t_port": -1}, "t_port abaixo de 0 em GET /api/config"),
+    ("t_port", "ConfigResponse", {**CONFIG_V310_BODY, "t_port": 65536}, "t_port acima de 65535 em GET /api/config"),
+    ("t_port", "ConfigResponse", {**CONFIG_V310_BODY, "t_port": ""}, 't_port "" em GET /api/config (o aparelho devolve o inteiro guardado)'),
     # The closed answers: an extra property, each field missing, each constant with another value (CLOSED_ANSWERS).
     *_closed_answer_negatives(),
 ]

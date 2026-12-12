@@ -817,8 +817,10 @@ def keyword_typo_minimum_of_admin_id(doc: dict[str, Any]) -> None:
     _rename_key(_schema(doc, "UserActionById")["properties"]["id"], "minimum", "minumum")
 
 
-@mutant("negative_user_action_type")
+@mutant("negative_user_action_type", "negative_required_fields")
 def relaxed_user_action_type(doc: dict[str, Any]) -> None:
+    # One defect, two samples: with the enum gone UserActionById takes any type, so {"type": "promote", "id": 3} passes and so
+    # does {"type": "perm", "id": 3}, the `perm` without `perms` that v3.1.0-pro refuses (it has the shape of a `del` or `reset`).
     del _schema(doc, "UserActionById")["properties"]["type"]["enum"]
 
 
@@ -935,6 +937,53 @@ def byte_limit_not_an_integer(doc: dict[str, Any]) -> None:
 def byte_limit_keyword_misspelled(doc: dict[str, Any]) -> None:
     # schema_keywords lets any x-* through, so a misspelled extension is silent there; only the sample sees the limit go.
     _rename_key(_schema(doc, "UserActionAdd")["properties"]["name"], "x-max-bytes", "x-max-byte")
+
+
+@mutant("positive_samples")
+def server_name_refused_by_the_schema(doc: dict[str, Any]) -> None:
+    # `server` is an ordinary name on v3.0.4-pro, which the contract also describes, and only v3.1.0-pro refuses it (with
+    # users.name in `rejected`): a `not` or a pattern that refuses it, in any case, makes the contract refuse what that firmware accepts.
+    _schema(doc, "UserActionAdd")["properties"]["name"]["not"] = {"pattern": "^[sS][eE][rR][vV][eE][rR]$"}
+
+
+@mutant("positive_samples")
+def user_action_without_the_perm_alternative(doc: dict[str, Any]) -> None:
+    # A UserAction that no longer lists `perm` refuses the action of v3.1.0-pro in every payload (UserAction and CommitPayload).
+    alternatives = _schema(doc, "UserAction")["oneOf"]
+    alternatives[:] = [a for a in alternatives if not str(a.get("$ref", "")).endswith("/UserActionPerm")]
+
+
+def _t_port_of_commit_payload(doc: dict[str, Any]) -> dict[str, Any]:
+    node: dict[str, Any] = _schema(doc, "CommitPayload")["properties"]["sys"]["properties"]["t_port"]
+    return node
+
+
+@mutant("positive_samples")
+def t_port_without_the_empty_string(doc: dict[str, Any]) -> None:
+    # v3.0.4-pro refused ""; v3.1.0-pro reads it as 0, so the contract has to take it.
+    del _t_port_of_commit_payload(doc)["oneOf"][1]
+
+
+@mutant("negative_t_port")
+def t_port_takes_any_text(doc: dict[str, Any]) -> None:
+    _t_port_of_commit_payload(doc)["oneOf"][1] = {"type": "string"}
+
+
+@mutant("negative_t_port")
+def t_port_takes_null(doc: dict[str, Any]) -> None:
+    _t_port_of_commit_payload(doc)["oneOf"][0]["type"] = ["integer", "null"]
+
+
+@mutant("negative_t_port")
+def config_t_port_takes_the_empty_string(doc: dict[str, Any]) -> None:
+    # GET /api/config sends the stored integer; the "" that a request may carry is not a value of the answer.
+    _schema(doc, "ConfigResponse")["properties"]["t_port"]["type"] = ["integer", "string"]
+
+
+@mutant("positive_samples")
+def config_log_n_required(doc: dict[str, Any]) -> None:
+    # v3.0.4-pro does not send log_n: requiring it makes the contract refuse the body of the firmware it still describes.
+    _schema(doc, "ConfigResponse")["required"].append("log_n")
 
 
 @mutant("negative_perms_ceiling")
@@ -1062,6 +1111,8 @@ POSITIVE_GUARDS: tuple[tuple[str, str], ...] = (
     ("CommitResponse", "status"),
     ("ScanProgressResponse", "scanning"),
     ("ScanResultsResponse", "found"),
+    ("ConfigResponse", "log_n"),
+    ("ConfigResponse", "t_port"),
     ("AlarmLineEvent", "ts"),
     ("CalibUpdateRequest", "sensors"),
     ("CalibUpdateResponse", "version"),
@@ -1135,7 +1186,7 @@ BYTE_LIMITS: tuple[tuple[str, tuple[str, ...], int], ...] = (
 )
 
 
-def _node_at(doc: dict[str, Any], where: tuple[str, ...]) -> dict[str, Any]:
+def _node_at(doc: dict[str, Any], where: tuple[str | int, ...]) -> dict[str, Any]:
     node: Any = doc
     for key in where:
         node = node[key]
@@ -1180,6 +1231,95 @@ def _byte_limit_table_failures(base_doc: dict[str, Any]) -> list[str]:
                 f"a spec limita {'/'.join(map(str, where))} em x-max-bytes sem linha em BYTE_LIMITS: acrescente a linha, "
                 "uma amostra exatamente no limite e outra 1 byte acima (openapi/validate_openapi.py)"
             )
+    return failures
+
+
+@dataclass(frozen=True)
+class NumericRange:
+    """One inclusive range of numbers that v3.1.0-pro put in the contract, written out from the limits of the firmware.
+
+    `below` and `above` name the rule that owns the negative sample sitting one step outside each edge, and are None for an
+    edge that no negative sample states. Each row yields up to four mutants, all one step from the real edge, which is the
+    strictest test of a sample: relax the minimum and relax the maximum (each must be refused by the rule that owns the
+    sample just outside that edge) and raise the minimum and lower the maximum (each must be refused by `positive_samples`,
+    which needs a sample exactly on that edge). A sample that sits farther from the edge lets its mutant escape.
+    """
+
+    label: str
+    where: tuple[str | int, ...]
+    low: int
+    high: int
+    below: str | None
+    above: str | None
+
+
+# The six ranges of v3.1.0-pro, written out and not read from the spec: a range deleted from the spec would vanish from a list
+# read from it, together with its mutants. The floor of UserActionPerm.perms (0) has no negative sample, the same gap that
+# UserActionAdd.perms has, so only its other three mutants exist. _numeric_range_table_failures( ) holds each row to the spec; it
+# does not look for ranges of the spec that the table lacks (the older ones have the mutants above).
+NUMERIC_RANGES: tuple[NumericRange, ...] = (
+    NumericRange(
+        "UserActionPerm.id",
+        _schema_field("UserActionPerm", "id"),
+        1,
+        31,
+        below="negative_admin_id_zero",
+        above="negative_user_id_ceiling",
+    ),
+    NumericRange(
+        "UserActionPerm.perms", _schema_field("UserActionPerm", "perms"), 0, 8191, below=None, above="negative_perms_ceiling"
+    ),
+    NumericRange(
+        "CommitPayload.sys.log_n",
+        _schema_field("CommitPayload", "sys", "properties", "log_n"),
+        2,
+        64,
+        below="negative_log_n_range",
+        above="negative_log_n_range",
+    ),
+    NumericRange(
+        "ConfigResponse.log_n",
+        _schema_field("ConfigResponse", "log_n"),
+        2,
+        64,
+        below="negative_log_n_range",
+        above="negative_log_n_range",
+    ),
+    NumericRange(
+        "CommitPayload.sys.t_port",
+        (*_schema_field("CommitPayload", "sys", "properties", "t_port"), "oneOf", 0),
+        0,
+        65535,
+        below="negative_t_port",
+        above="negative_t_port",
+    ),
+    NumericRange(
+        "ConfigResponse.t_port",
+        _schema_field("ConfigResponse", "t_port"),
+        0,
+        65535,
+        below="negative_t_port",
+        above="negative_t_port",
+    ),
+)
+
+
+def _set_bound(where: tuple[str | int, ...], keyword: str, value: int, doc: dict[str, Any]) -> None:
+    _node_at(doc, where)[keyword] = value
+
+
+def _numeric_range_table_failures(base_doc: dict[str, Any]) -> list[str]:
+    """NUMERIC_RANGES against the spec: each row names a node that has exactly the minimum and the maximum it says."""
+    failures = []
+    for row in NUMERIC_RANGES:
+        try:
+            node = _node_at(base_doc, row.where)
+        except (KeyError, IndexError, TypeError, AssertionError):
+            failures.append(f"NUMERIC_RANGES cita {row.label}, mas a spec não tem esse nó em {'/'.join(map(str, row.where))}")
+            continue
+        for keyword, expected in (("minimum", row.low), ("maximum", row.high)):
+            if node.get(keyword) != expected:
+                failures.append(f"NUMERIC_RANGES diz {keyword} {expected} para {row.label}, a spec diz {node.get(keyword)!r}")
     return failures
 
 
@@ -1357,7 +1497,74 @@ def _generated_mutants(base_doc: dict[str, Any]) -> list[Mutant]:
             ("raise", "negative_max_bytes", partial(_shift_byte_limit, where, limit, 1)),
         ):
             mutants.append(Mutant(f"{kind}_byte_limit[{label}]", frozenset({rule}), doc=make, hint=limit_hint))
-    shape_hint = "falta a amostra que enuncia a restrição (CLOSED_ANSWERS e NEGATIVE_CASES em openapi/validate_openapi.py)"
+    range_hint = (
+        "falta a amostra exatamente na borda (POSITIVE_CASES) ou a de um passo para fora (NEGATIVE_CASES) "
+        "em openapi/validate_openapi.py"
+    )
+    for row in NUMERIC_RANGES:
+        if row.below is not None:
+            mutants.append(
+                Mutant(
+                    f"relax_minimum[{row.label}]",
+                    frozenset({row.below}),
+                    doc=partial(_set_bound, row.where, "minimum", row.low - 1),
+                    hint=range_hint,
+                )
+            )
+        if row.above is not None:
+            mutants.append(
+                Mutant(
+                    f"relax_maximum[{row.label}]",
+                    frozenset({row.above}),
+                    doc=partial(_set_bound, row.where, "maximum", row.high + 1),
+                    hint=range_hint,
+                )
+            )
+        mutants.append(
+            Mutant(
+                f"raise_minimum[{row.label}]",
+                frozenset({"positive_samples"}),
+                doc=partial(_set_bound, row.where, "minimum", row.low + 1),
+                hint=range_hint,
+            )
+        )
+        mutants.append(
+            Mutant(
+                f"lower_maximum[{row.label}]",
+                frozenset({"positive_samples"}),
+                doc=partial(_set_bound, row.where, "maximum", row.high - 1),
+                hint=range_hint,
+            )
+        )
+    # The `perm` action of v3.1.0-pro is closed, has three required fields and a constant type: one mutant removes each, and the
+    # sample of NEGATIVE_CASES that states it must then be taken. (Not a row of ANSWER_SHAPES: those are answers of the board.)
+    perm_hint = "falta a amostra que enuncia a restrição de `perm` (NEGATIVE_CASES em openapi/validate_openapi.py)"
+    for field in ("type", "id", "perms"):
+        mutants.append(
+            Mutant(
+                f"drop_required[UserActionPerm.{field}]",
+                frozenset({"negative_required_fields"}),
+                doc=partial(_drop_required, "UserActionPerm", field),
+                hint=perm_hint,
+            )
+        )
+    mutants.append(
+        Mutant(
+            "delete_closure[UserActionPerm]",
+            frozenset({"negative_closed_shapes"}),
+            doc=partial(_delete_closure, "UserActionPerm"),
+            hint=perm_hint,
+        )
+    )
+    mutants.append(
+        Mutant(
+            "delete_const[UserActionPerm.type]",
+            frozenset({"negative_user_action_type"}),
+            doc=partial(_delete_keyword, "UserActionPerm", "type", "const"),
+            hint=perm_hint,
+        )
+    )
+    shape_hint ="falta a amostra que enuncia a restrição (CLOSED_ANSWERS e NEGATIVE_CASES em openapi/validate_openapi.py)"
 
     def add_restriction(kind: str, label: str, rule: str, make: Mutate) -> None:
         name = f"{kind}[{label}]"
@@ -1510,6 +1717,7 @@ def main() -> int:
 
     failures.extend(_entry_point_failures(base_doc))
     failures.extend(_byte_limit_table_failures(base_doc))
+    failures.extend(_numeric_range_table_failures(base_doc))
     failures.extend(_answer_shape_table_failures(base_doc))
     stale = sorted(set(ANSWER_OVERLAPS) - {m.name for m in mutants})
     if stale:

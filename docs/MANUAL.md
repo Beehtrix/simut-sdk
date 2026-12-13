@@ -801,13 +801,13 @@ Onde o webhook devolve erro e onde não: as recusas com o status e o código, o 
 **Com Python 3 diretamente (porta `18081`):**
 
 ```bash
-python3 simulator/simut_sim.py --port 18081                        # firmware v3.1.0-pro
+python3 simulator/simut_sim.py --port 18081                        # firmware v3.1.1-pro
 python3 simulator/simut_sim.py --port 18082 --firmware 3.0.4-pro   # a versão anterior suportada
 ```
 
-O simulador reproduz a v3.1.0-pro por padrão e a v3.0.4-pro com `--firmware 3.0.4-pro`. O que muda entre as duas está no [README do simulador](../simulator/README.md#o-que-a-v310-pro-muda).
+O simulador reproduz a v3.1.1-pro por padrão, a v3.1.0-pro com `--firmware 3.1.0-pro` e a v3.0.4-pro com `--firmware 3.0.4-pro`. A v3.1.1-pro não mudou nada que um servidor veja e se comporta como a v3.1.0-pro. O que muda entre a v3.0.4-pro e as outras duas está no [README do simulador](../simulator/README.md#o-que-a-v310-pro-muda).
 
-**Ou com Docker Compose (dois aparelhos simultâneos, `:18081` na v3.1.0-pro e `:18082` na v3.0.4-pro):**
+**Ou com Docker Compose (dois aparelhos simultâneos, `:18081` na v3.1.1-pro e `:18082` na v3.0.4-pro):**
 
 ```bash
 docker compose -f simulator/docker-compose.yml up -d
@@ -827,7 +827,7 @@ O login do `SimutClient` no aparelho: o `nonce` e o serial, o SHA-256 da senha, 
 |---|---|---|---|
 | `admin` | `admin1234` | `65535` (`FULL_ADMIN`) | Administrador completo; o PIN do painel, `1234`, pede troca |
 | `servidor` | `servidor1234` | `7945` (`SERVICE_ACCOUNT_WITH_CALIB`) | Conta de serviço pronta para o backend |
-| `server` | Desconhecida | `7433` (`RECOMMENDED_SERVICE_ACCOUNT`) | Só na v3.1.0-pro: a conta fixa do aparelho, como num aparelho real. Para usá-la, siga o [§2](#a-conta-de-serviço-no-simut): o `admin` faz o reset, e a `server` troca a senha de uso único |
+| `server` | Desconhecida | `7433` (`RECOMMENDED_SERVICE_ACCOUNT`) | Da v3.1.0-pro em diante: a conta fixa do aparelho, como num aparelho real. Para usá-la, siga o [§2](#a-conta-de-serviço-no-simut): o `admin` faz o reset, e a `server` troca a senha de uso único |
 
 Nem `admin` nem `servidor` pedem troca de senha. Para outras senhas, use `--admin-pass` e `--service-pass` (ou `SIMUT_ADMIN_PASS` e `SIMUT_SERVICE_PASS`, como no `docker-compose.yml`).
 

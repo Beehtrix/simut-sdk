@@ -4,10 +4,16 @@ Todas as mudanças relevantes deste repositório são registradas aqui. As vers�
 
 ## [Não publicado]
 
+Compatível com o simut-pro **v3.1.1-pro**, de 2026-12-13, além da v3.1.0-pro e da v3.0.4-pro. A v3.1.1-pro não muda nada que um servidor veja: o código de web e de API dela é o da v3.1.0-pro, comparado no código-fonte do firmware em 2026-12-13, e o SDK funciona com ela sem mudança. O que muda para quem chama o SDK: nada.
+
+### Simulador e exemplo
+- **Simulador:** `--firmware 3.1.1-pro` é o padrão novo e se comporta como a v3.1.0-pro; `--firmware 3.1.0-pro` e `--firmware 3.0.4-pro` continuam. A `simut-1` do Docker Compose passou para a v3.1.1-pro, e o `run_e2e.py` aceita `--firmware 3.1.1-pro`.
+
 ### Como conferir o que você baixou
 - **`gh attestation verify` exige o workflow de release.** O [`SECURITY.md`](SECURITY.md#conferir-o-que-você-baixou) e o texto das releases passaram a pedir `--signer-workflow angeloINTJ/simut-sdk/.github/workflows/release.yml`: só com o `--repo`, a atestação de qualquer workflow deste repositório passaria. Eles também dizem que o comando existe a partir do `gh` 2.49.0. As atestações da 0.1.0 e da 0.2.0 conferem assim, com o `gh` 2.107.0 ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#atestações-das-releases-2026-12-12-host)).
 
 ### Testes
+- **A suíte de integração Java roda nas três versões**, cada uma com o UID de um aparelho diferente. O caminho de cada versão é escolhido pela ordem das versões, não pelo nome: comparada pelo nome, a v3.1.1-pro caía no caminho da v3.0.4-pro e falhava por ter a conta `server`.
 - **A suíte de integração Java roda contra qualquer UID.** Ela comparava o UID do aparelho com o `SIMU000000000001` e, contra a `simut-2` do Docker Compose (`SIMU000000000002`), parava dizendo que o aparelho tinha bloqueado o cliente, quando a diferença era só o UID. Agora ela lê o UID no `/api/login_init`, e o `build_and_test.sh` roda a v3.0.4-pro com o `SIMU000000000002` ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#suíte-de-integração-com-outro-uid-2026-12-12-host-e-simulador)).
 
 ## [0.2.0] — 2026-12-12

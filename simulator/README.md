@@ -1,6 +1,6 @@
 # Simulador Local do SIMUT
 
-Simulador HTTP em memória (Python 3 puro, sem dependências externas) que reproduz o comportamento do firmware simut-pro **v3.1.0-pro**, por padrão, ou da **v3.0.4-pro**, a primeira versão suportada, com `--firmware 3.0.4-pro`. Serve para desenvolvimento e testes automatizados (inclusive JUnit 5 / Tomcat 11) **sem depender de hardware na bancada**. Ele se apresenta como a versão escolhida (`sys.ver` em `/api/status`, `version` em `/api/perms` e o cabeçalho `X-SIMUT-Ver` dos webhooks). O que muda entre as duas está em [O que a v3.1.0-pro muda](#o-que-a-v310-pro-muda), e onde ele difere da placa, em [Divergências conhecidas do firmware](#divergências-conhecidas-do-firmware).
+Simulador HTTP em memória (Python 3 puro, sem dependências externas) que reproduz o comportamento do firmware simut-pro **v3.1.1-pro**, por padrão, da **v3.1.0-pro**, com `--firmware 3.1.0-pro`, ou da **v3.0.4-pro**, a primeira versão suportada, com `--firmware 3.0.4-pro`. A v3.1.1-pro não mudou nada que um servidor veja, e o simulador a reproduz como a v3.1.0-pro. Serve para desenvolvimento e testes automatizados (inclusive JUnit 5 / Tomcat 11) **sem depender de hardware na bancada**. Ele se apresenta como a versão escolhida (`sys.ver` em `/api/status`, `version` em `/api/perms` e o cabeçalho `X-SIMUT-Ver` dos webhooks). O que muda entre as duas está em [O que a v3.1.0-pro muda](#o-que-a-v310-pro-muda), e onde ele difere da placa, em [Divergências conhecidas do firmware](#divergências-conhecidas-do-firmware).
 
 ## Como rodar
 
@@ -16,7 +16,7 @@ python3 simulator/simut_sim.py --port 18080
 docker compose -f simulator/docker-compose.yml up --build
 ```
 
-Sobe `simut-1` em `http://localhost:18081` (`SIMU000000000001`, firmware v3.1.0-pro) e `simut-2` em `http://localhost:18082` (`SIMU000000000002`, firmware v3.0.4-pro), para testar o backend com as duas versões ao mesmo tempo. As portas são publicadas apenas em `127.0.0.1` e o contêiner roda como usuário sem privilégios (`simut`), pois as senhas padrão e as rotas `/_sim/*` não devem ficar expostas na LAN.
+Sobe `simut-1` em `http://localhost:18081` (`SIMU000000000001`, firmware v3.1.1-pro) e `simut-2` em `http://localhost:18082` (`SIMU000000000002`, firmware v3.0.4-pro), para testar o backend com as duas versões ao mesmo tempo. As portas são publicadas apenas em `127.0.0.1` e o contêiner roda como usuário sem privilégios (`simut`), pois as senhas padrão e as rotas `/_sim/*` não devem ficar expostas na LAN.
 
 ## Contas padrão
 
@@ -32,7 +32,7 @@ O login do `SimutClient` no aparelho: o `nonce` e o serial, o SHA-256 da senha, 
 |---|---|---|---|
 | `admin` | `admin1234` | `65535` (`0xFFFF`) | PIN inicial `1234` |
 | `servidor` | `servidor1234` | `7945` (`0x1F09`) | Conta de serviço com `PERM_CALIB` (`7433 \| 0x0200`) para renomeação ao vivo em `/api/calib`, já com a senha trocada |
-| `server` | Desconhecida | `7433` (`0x1D09`) | Só na v3.1.0-pro: a conta fixa do aparelho, na posição 2, como num aparelho real. A senha sai do reset feito pelo `admin` |
+| `server` | Desconhecida | `7433` (`0x1D09`) | Da v3.1.0-pro em diante: a conta fixa do aparelho, na posição 2, como num aparelho real. A senha sai do reset feito pelo `admin` |
 
 Para usar a `server`, entre como `admin` e mande `{"users":{"actions":[{"type":"reset","id":2}]}}` em `POST /api/commit_all`: a resposta traz em `creds` uma senha de uso único. Com ela, o login dá `redirect` `/force_chpass`, e as rotas `/api/*` respondem `409`, fora as isentas listadas em "Troca de senha forçada", até `POST /api/force_chpass`. Pelo SDK: `resetUserPassword(2)` com a conta `admin`, depois `login()` e `changeForcedPassword(...)` com a `server`, como no [MANUAL §2](../docs/MANUAL.md#a-conta-de-serviço-no-simut).
 
@@ -51,7 +51,7 @@ Para usar a `server`, entre como `admin` e mande `{"users":{"actions":[{"type":"
 | `--cors-origin` | `SIMUT_CORS_ORIGIN` | — | Origem CORS permitida |
 | `--admin-pass` | `SIMUT_ADMIN_PASS` | `admin1234` | Senha inicial do `admin` |
 | `--service-pass` | `SIMUT_SERVICE_PASS` | `servidor1234` | Senha inicial do `servidor` |
-| `--firmware` | `SIMUT_FIRMWARE` | `3.1.0-pro` | A versão que o simulador reproduz: `3.1.0-pro` ou `3.0.4-pro` |
+| `--firmware` | `SIMUT_FIRMWARE` | `3.1.1-pro` | A versão que o simulador reproduz: `3.1.1-pro`, `3.1.0-pro` ou `3.0.4-pro` |
 
 ## Endpoints de teste e injeção de falha (`/_sim/*`)
 
@@ -85,7 +85,7 @@ O que o `POST /_sim/panel_edit` leva o backend a fazer: o `X-SIMUT-Cfg` muda, o 
 
 ## O que a v3.1.0-pro muda
 
-Conferido no código-fonte do firmware em 2026-12-12. Com `--firmware 3.0.4-pro`, nada disto vale. O resto deste documento foi conferido na v3.0.4-pro, e a comparação do código-fonte até a v3.1.0-pro não muda nada dele além do que esta seção lista.
+Conferido no código-fonte do firmware em 2026-12-12. Vale também para a v3.1.1-pro, cujo código de web e de API é o da v3.1.0-pro (comparado em 2026-12-13). Com `--firmware 3.0.4-pro`, nada disto vale. O resto deste documento foi conferido na v3.0.4-pro, e a comparação do código-fonte até a v3.1.0-pro não muda nada dele além do que esta seção lista.
 
 - **A conta `server`.** Todo aparelho tem uma. A cada carga da configuração (o reset e cada reinício), uma conta chamada `server`, em qualquer caixa, é adotada: fica com a senha e as permissões e perde o PIN de painel. Se houver duas, vale a de posição menor. Sem nenhuma, ela é criada na primeira posição livre a partir da 1, com `7433`, senha aleatória, troca obrigatória e sem PIN; sem posição livre, não é criada.
 - **O que ninguém faz com ela.** `del` e `pin` sobre ela respondem `users.id` a qualquer conta, o `admin` inclusive. `reset` só vale para um administrador (a posição 0, ou uma conta com `0xFFFF`) ou para ela mesma. `add` com o nome `server`, em qualquer caixa, responde `users.name`, como `admin`.

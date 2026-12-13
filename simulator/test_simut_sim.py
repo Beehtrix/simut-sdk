@@ -2372,6 +2372,9 @@ class SimutFirmwareVersionTests(unittest.TestCase):
     """What v3.1.0-pro changed (the server account, the perm action, log_n, the 64-character current password of
     login_chpass over HTTPS), each against its v3.0.4-pro counterpart, which the simulator still reproduces."""
 
+    # The version the v3.1.0-pro behaviours run on; SimutFirmwareV311Tests runs them all again on v3.1.1-pro.
+    V310 = "3.1.0-pro"
+
     def _start(self, ver: str, https_mode: bool = False) -> tuple[SimutDevice, HttpHelper]:
         device = SimutDevice(reboot_ms=150, ver=ver, https_mode=https_mode)
         server = SimutServer("127.0.0.1", 0, device, verbose=False)
@@ -2411,11 +2414,13 @@ class SimutFirmwareVersionTests(unittest.TestCase):
         self.assertEqual(st, 200)
         return self._auth(client, "server", "Plataforma2026")
 
-    def test_the_firmware_is_one_of_the_two_reproduced_and_says_so(self) -> None:
-        self.assertEqual(SimutDevice().ver, "3.1.0-pro")
-        with self.assertRaises(ValueError):
-            SimutDevice(ver="3.0.3-pro")
-        for ver in ("3.1.0-pro", "3.0.4-pro"):
+    def test_the_firmware_is_one_of_those_reproduced_and_says_so(self) -> None:
+        self.assertEqual(simut_sim.FIRMWARE_VERSIONS, ("3.1.1-pro", "3.1.0-pro", "3.0.4-pro"))
+        self.assertEqual(SimutDevice().ver, "3.1.1-pro")
+        for ver in ("3.0.3-pro", "3.1.2-pro"):
+            with self.assertRaises(ValueError):
+                SimutDevice(ver=ver)
+        for ver in simut_sim.FIRMWARE_VERSIONS:
             _, client = self._start(ver)
             admin = self._auth(client, "admin", "admin1234")
             self.assertEqual(client.get_json("/api/perms", admin)[2]["version"], ver)
@@ -2423,7 +2428,7 @@ class SimutFirmwareVersionTests(unittest.TestCase):
             self.assertEqual(client.get_json("/_sim/state")[2]["firmware"], ver)
 
     def test_v310_creates_the_server_account_and_v304_does_not(self) -> None:
-        _, client = self._start("3.1.0-pro")
+        _, client = self._start(self.V310)
         admin = self._auth(client, "admin", "admin1234")
         srv = self._users(client, admin)["server"]
         self.assertEqual((srv["id"], srv["perms"], srv.get("pin")), (2, 7433, False))
@@ -2434,7 +2439,7 @@ class SimutFirmwareVersionTests(unittest.TestCase):
         self.assertNotIn("server", self._users(old, self._auth(old, "admin", "admin1234")))
 
     def test_v310_adopts_a_hand_made_server_and_creates_one_where_there_is_room(self) -> None:
-        device = SimutDevice(ver="3.1.0-pro")
+        device = SimutDevice(ver=self.V310)
         device._users[2] = None  # the account the factory state made
         device._users[5] = simut_sim.UserRecord(slot=5, active=True, name="Server", pass_hash=sha256_latin1("x"), perms=265,
                                                 pin_hash="d", must_change_pin=True)
@@ -2448,21 +2453,21 @@ class SimutFirmwareVersionTests(unittest.TestCase):
         self.assertEqual(other.pin_hash, "e")
         self.assertIsNone(device._users[2])
 
-        device = SimutDevice(ver="3.1.0-pro")
+        device = SimutDevice(ver=self.V310)
         device._users[2] = simut_sim.UserRecord(slot=2, active=True, name="maria", pass_hash=sha256_latin1("x"), perms=1)
         device._ensure_server_account()
         created = device._users[3]
         assert created is not None
         self.assertEqual((created.name, created.perms, created.must_change_password, created.pin_hash), ("server", 7433, True, ""))
 
-        device = SimutDevice(ver="3.1.0-pro")
+        device = SimutDevice(ver=self.V310)
         for i in range(1, simut_sim.MAX_USERS):
             device._users[i] = simut_sim.UserRecord(slot=i, active=True, name=f"u{i}", pass_hash=sha256_latin1("x"), perms=1)
         device._ensure_server_account()
         self.assertEqual(sum(1 for u in device._users if u and u.name == "server"), 0)
 
     def test_v310_nobody_deletes_the_server_gives_it_a_pin_or_takes_its_name(self) -> None:
-        _, client = self._start("3.1.0-pro")
+        _, client = self._start(self.V310)
         admin = self._auth(client, "admin", "admin1234")
         mgr = self._auth(client, "servidor", "servidor1234")  # 7945 holds every bit of the server's 7433
         for name in ("server", "SERVER", "Server"):
@@ -2490,7 +2495,7 @@ class SimutFirmwareVersionTests(unittest.TestCase):
         self.assertNotIn("rejected", self._act(client, mgr, {"type": "del", "id": slot}))
 
     def test_v310_perm_changes_the_bits_and_nothing_else(self) -> None:
-        device, client = self._start("3.1.0-pro")
+        device, client = self._start(self.V310)
         mgr = self._auth(client, "servidor", "servidor1234")
         created = self._act(client, mgr, {"type": "add", "name": "op", "perms": 6144, "pin": "5813"})["creds"][0]
         op_slot = self._users(client, mgr)["op"]["id"]
@@ -2515,7 +2520,7 @@ class SimutFirmwareVersionTests(unittest.TestCase):
         self.assertEqual(client.get_json("/api/perms", op)[2]["perms"], 2048)
 
     def test_v310_perm_follows_who_may_change_whom(self) -> None:
-        device, client = self._start("3.1.0-pro")
+        device, client = self._start(self.V310)
         admin = self._auth(client, "admin", "admin1234")
         mgr = self._auth(client, "servidor", "servidor1234")  # 7945: no FILE_READ (0x20), no NET_CONFIG (0x10)
         self._act(client, admin, {"type": "add", "name": "fr", "perms": 0x21}, {"type": "add", "name": "op", "perms": 6144})
@@ -2572,7 +2577,7 @@ class SimutFirmwareVersionTests(unittest.TestCase):
         self.assertEqual(self._users(client, mgr)["op"]["perms"], 6144)
 
     def test_v310_log_n_is_two_to_sixty_four_and_a_new_count_restarts(self) -> None:
-        device, client = self._start("3.1.0-pro")
+        device, client = self._start(self.V310)
         mgr = self._auth(client, "servidor", "servidor1234")
 
         def commit(value: Any, extra: dict[str, str] | None = None) -> tuple[int, Any]:
@@ -2614,7 +2619,7 @@ class SimutFirmwareVersionTests(unittest.TestCase):
 
     def test_login_chpass_over_https_reads_a_64_character_current_password_as_the_digest_on_v310(self) -> None:
         digest = sha256_latin1("servidor1234")
-        for ver, expected in (("3.1.0-pro", 200), ("3.0.4-pro", 401)):
+        for ver, expected in ((self.V310, 200), ("3.0.4-pro", 401)):
             _, client = self._start(ver, https_mode=True)
             nonce = client.get_json("/api/login_init")[2]["nonce"]
             st, _, _ = client.post_form("/api/login_chpass",
@@ -2622,6 +2627,14 @@ class SimutFirmwareVersionTests(unittest.TestCase):
             self.assertEqual(st, expected, ver)
             if expected == 200:
                 self._auth(client, "servidor", "NovaSenha42")
+
+
+
+class SimutFirmwareV311Tests(SimutFirmwareVersionTests):
+    """v3.1.1-pro changed nothing a server sees (its web and API sources are those of v3.1.0-pro): every v3.1.0-pro
+    behaviour above holds on it, run here again against a device that says it is v3.1.1-pro."""
+
+    V310 = "3.1.1-pro"
 
 
 if __name__ == "__main__":

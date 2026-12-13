@@ -8,9 +8,13 @@ Compatível com o simut-pro **v3.1.1-pro**, de 2026-12-13, além da v3.1.0-pro e
 
 ### Simulador e exemplo
 - **Simulador:** `--firmware 3.1.1-pro` é o padrão novo e se comporta como a v3.1.0-pro; `--firmware 3.1.0-pro` e `--firmware 3.0.4-pro` continuam. A `simut-1` do Docker Compose passou para a v3.1.1-pro, e o `run_e2e.py` aceita `--firmware 3.1.1-pro`.
+- **Exemplo:** o passo 7 do README manda também `"t_mode":0` e `"a_mode":0`, o formato JSON nas duas linhas. Na bancada de 2026-12-13, a Pico 2 W estava no modo personalizado, e o webhook recusou com `400` cada `POST` dela até o formato mudar. A tabela de problemas diz quando o webhook responde `400` e quando responde `415`.
 
 ### Como conferir o que você baixou
 - **`gh attestation verify` exige o workflow de release.** O [`SECURITY.md`](SECURITY.md#conferir-o-que-você-baixou) e o texto das releases passaram a pedir `--signer-workflow angeloINTJ/simut-sdk/.github/workflows/release.yml`: só com o `--repo`, a atestação de qualquer workflow deste repositório passaria. Eles também dizem que o comando existe a partir do `gh` 2.49.0. As atestações da 0.1.0 e da 0.2.0 conferem assim, com o `gh` 2.107.0 ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#atestações-das-releases-2026-12-12-host)).
+
+### Bancada (2026-12-13)
+- **Na Pico 2 W com a v3.1.1-pro, a bancada completa passou**, por HTTP e por HTTPS, e o exemplo Tomcat contra a placa passou 13 de 13. A carga que reiniciava a placa na v3.1.0-pro, um login e uma leitura de `/api/status` a cada 5 s, rodou 10 min por HTTP e 5 min por HTTPS sem nenhum reinício, e a flash foi restaurada byte a byte ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#medições-na-bancada-física-2026-12-13-pico-2-w-v311-pro)).
 
 ### Testes
 - **A suíte de integração Java roda nas três versões**, cada uma com o UID de um aparelho diferente. O caminho de cada versão é escolhido pela ordem das versões, não pelo nome: comparada pelo nome, a v3.1.1-pro caía no caminho da v3.0.4-pro e falhava por ter a conta `server`.

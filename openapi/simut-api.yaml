@@ -8,9 +8,11 @@ info:
     senhas, PIN do painel, leitura/renomeação de sensores, limites de alarme, manutenção
     e equalização servidor ↔ display).
 
-    Descreve o firmware simut-pro **v3.0.4-pro**, a primeira versão suportada, e a **v3.1.0-pro**
-    (de 2026-12-12); firmware anterior à v3.0.4-pro não é suportado. Onde as duas
-    diferem, o texto marca a versão de cada comportamento; o que não traz marca vale nas duas.
+    Descreve o firmware simut-pro **v3.0.4-pro**, a primeira versão suportada, a **v3.1.0-pro**
+    (de 2026-12-12) e a **v3.1.1-pro** (de 2026-12-13), que não mudou a API; firmware anterior
+    à v3.0.4-pro não é suportado. Onde a v3.0.4-pro e as mais novas diferem, o texto marca a
+    versão em que cada comportamento começou, e a marca vale também para as versões seguintes;
+    o que não traz marca vale em todas.
     A versão deste contrato é a do simut-sdk que o traz, e cada versão nova do firmware que o
     SDK passar a suportar atualiza o contrato junto.
 

@@ -51,7 +51,7 @@ A verificação criptográfica que faltava nas publicações da [0.1.0](#publica
   - o pacote da atestação, baixado com `gh attestation download`: ele verifica sozinho com `--bundle`, mas não com um bit trocado na assinatura, de 71 bytes.
 - **O que mudou na documentação:**
   - **O que o `--repo` sozinho aceita:** a regra que o `gh` aplica ao assinante é `(?i)^https://github\.com/angeloINTJ/simut-sdk/`, ou seja, qualquer workflow deste repositório. Por isso o [`SECURITY.md`](../SECURITY.md#conferir-o-que-você-baixou) e o texto das próximas releases (`tools/release_notes.py`) passaram a pedir também o `--signer-workflow` e a dizer a versão mínima do `gh`.
-  - **As releases já publicadas:** o texto da 0.1.0 e o da 0.2.0 no GitHub seguem com o comando só com `--repo`, que continua valendo.
+  - **As releases já publicadas:** depois do CI verde no ramo, a pedido do mantenedor, o `gh release edit` trocou o texto da 0.1.0 e o da 0.2.0 no GitHub pelo que o gerador corrigido produz, e em cada um só a linha do comando mudou. Lido de volta, cada texto bate com o gerado; as tags, os 7 arquivos de cada release e a marca de última release não mudaram.
 
 ## Suíte de integração com outro UID (2026-12-12, host e simulador)
 

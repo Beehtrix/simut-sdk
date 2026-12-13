@@ -64,8 +64,9 @@ trap cleanup EXIT
 
 # The SDK supports every firmware the simulator reproduces, so the integration suite runs against each of them; the
 # suite checks, before any test that differs by version, that the simulator reports the version it was started as.
-# Each run uses the UID of its device in simulator/docker-compose.yml, so the suite cannot lean on the default one: it
-# compared against SIMU000000000001 and failed against simut-2 as if the device had locked it out (2026-12-12).
+# Each run uses the UID of its device in simulator/docker-compose.yml (3.1.0-pro, which no Compose device runs, gets a
+# third one), so the suite cannot lean on the default one: it compared against SIMU000000000001 and failed against
+# simut-2 as if the device had locked it out (2026-12-12).
 run_integration() {
     local firmware="$1"
     local uid="$2"
@@ -105,5 +106,6 @@ PY_PROBE
     SIM_PID=""
 }
 
-run_integration "3.1.0-pro" "SIMU000000000001"
+run_integration "3.1.1-pro" "SIMU000000000001"
+run_integration "3.1.0-pro" "SIMU000000000003"
 run_integration "3.0.4-pro" "SIMU000000000002"

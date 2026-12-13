@@ -171,9 +171,11 @@ public final class SimutSdkIntegrationTest {
     }
 
     /**
-     * Firmware v3.1.0-pro: the fixed {@code server} account and the {@code perm} action, through the SDK as a platform uses
-     * them. v3.0.4-pro: neither exists, and setUserPermissions says why. The simulator must run as the version the build
-     * script names, which is checked first, so a run against the wrong one cannot pass by testing the other branch.
+     * Firmware v3.1.0-pro and newer: the fixed {@code server} account and the {@code perm} action, through the SDK as a
+     * platform uses them. v3.0.4-pro: neither exists, and setUserPermissions says why. The simulator must run as the
+     * version the build script names, which is checked first, so a run against the wrong one cannot pass by testing the
+     * other branch. The branch goes by version order, not by name: v3.1.1-pro, which compared by name was "not 3.1.0-pro",
+     * took the v3.0.4-pro branch and failed there, because it does have the server account that branch expects absent.
      */
     private static void testServerAccountAndPermissionChanges(URI baseUri, String firmware) throws Exception {
         resetSim(baseUri);
@@ -186,7 +188,7 @@ public final class SimutSdkIntegrationTest {
             assertTrue(ver.equals(firmware), "The simulator must run as " + firmware + ", got " + ver);
             Optional<SimutUser> server = admin.listUsers().stream().filter(u -> u.name().equals("server")).findFirst();
 
-            if (!firmware.equals("3.1.0-pro")) {
+            if (!atLeast(firmware, 3, 1, 0)) {
                 assertTrue(server.isEmpty(), firmware + " has no server account: " + server);
                 CreatedUser op = srv.createUser("opx", SimutPermissions.PANEL_OPERATOR, null);
                 int opId = idOf(srv, op.username());
@@ -200,7 +202,7 @@ public final class SimutSdkIntegrationTest {
                 return;
             }
 
-            SimutUser fixed = server.orElseThrow(() -> new AssertionError("v3.1.0-pro must list a server account"));
+            SimutUser fixed = server.orElseThrow(() -> new AssertionError(firmware + " must list a server account"));
             int serverId = fixed.id();
             assertTrue(fixed.perms() == SimutPermissions.RECOMMENDED_SERVICE_ACCOUNT && !Boolean.TRUE.equals(fixed.hasPin()),
                 "server starts with 7433 and no PIN: " + fixed);
@@ -662,6 +664,22 @@ public final class SimutSdkIntegrationTest {
 
     private static void resetSim(URI baseUri) throws Exception {
         postSim(baseUri, "/_sim/reset", "");
+    }
+
+    /** Whether a firmware version such as {@code "3.1.1-pro"} is at least {@code major.minor.patch}. */
+    private static boolean atLeast(String ver, int major, int minor, int patch) {
+        String[] parts = ver.split("-", 2)[0].split("\\.");
+        int[] have = new int[3];
+        for (int i = 0; i < 3 && i < parts.length; i++) {
+            have[i] = Integer.parseInt(parts[i]);
+        }
+        int[] want = {major, minor, patch};
+        for (int i = 0; i < 3; i++) {
+            if (have[i] != want[i]) {
+                return have[i] > want[i];
+            }
+        }
+        return true;
     }
 
     /** The serial the device gives in the public {@code /api/login_init}, the one the registry checks at login. */

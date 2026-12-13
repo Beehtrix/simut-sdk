@@ -46,7 +46,8 @@ def notes(changelog: str, version: str) -> str | None:
         f"- Maven Central: `io.github.angelointj:simut-sdk:{version}`.\n"
         "- Nesta release: o JAR, as fontes, o Javadoc, as assinaturas `.asc` e o `SHA256SUMS`. O build é reproduzível "
         "com o mesmo JDK: o mesmo commit gera os mesmos bytes. O `gh attestation verify <jar> --repo "
-        "angeloINTJ/simut-sdk` confere que o JAR saiu deste workflow."
+        "angeloINTJ/simut-sdk --signer-workflow angeloINTJ/simut-sdk/.github/workflows/release.yml` (`gh` 2.49.0 "
+        "ou mais novo) confere que o JAR saiu deste workflow."
     )
     return text + coordinates + "\n"
 

@@ -4,6 +4,9 @@ Todas as mudanças relevantes deste repositório são registradas aqui. As vers�
 
 ## [Não publicado]
 
+### Como conferir o que você baixou
+- **`gh attestation verify` exige o workflow de release.** O [`SECURITY.md`](SECURITY.md#conferir-o-que-você-baixou) e o texto das releases passaram a pedir `--signer-workflow angeloINTJ/simut-sdk/.github/workflows/release.yml`: só com o `--repo`, a atestação de qualquer workflow deste repositório passaria. Eles também dizem que o comando existe a partir do `gh` 2.49.0. As atestações da 0.1.0 e da 0.2.0 conferem assim, com o `gh` 2.107.0 ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#atestações-das-releases-2026-12-12-host)).
+
 ### Testes
 - **A suíte de integração Java roda contra qualquer UID.** Ela comparava o UID do aparelho com o `SIMU000000000001` e, contra a `simut-2` do Docker Compose (`SIMU000000000002`), parava dizendo que o aparelho tinha bloqueado o cliente, quando a diferença era só o UID. Agora ela lê o UID no `/api/login_init`, e o `build_and_test.sh` roda a v3.0.4-pro com o `SIMU000000000002` ([`docs/VERIFICATION.md`](docs/VERIFICATION.md#suíte-de-integração-com-outro-uid-2026-12-12-host-e-simulador)).
 

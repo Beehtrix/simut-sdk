@@ -98,12 +98,13 @@ Na pasta com os arquivos baixados da release:
 gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 7B15AC1A4822C9CE9370FA39DA333BAEBAC564BA
 gpg --verify simut-sdk-0.2.0.jar.asc simut-sdk-0.2.0.jar
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify simut-sdk-0.2.0.jar --repo angeloINTJ/simut-sdk
+gh attestation verify simut-sdk-0.2.0.jar --repo angeloINTJ/simut-sdk \
+  --signer-workflow angeloINTJ/simut-sdk/.github/workflows/release.yml
 ```
 
 - **`gpg --verify`:** tem de dizer `Good signature` e mostrar a impressão digital acima. O aviso de que a chave não está certificada por uma assinatura confiável só quer dizer que você não a assinou no seu chaveiro: quem prova a origem é a impressão digital.
 - **`sha256sum`:** tem de dizer `OK` em cada arquivo baixado.
-- **`gh attestation verify`:** confere que o JAR saiu do workflow de release deste repositório. Versões antigas do `gh` não têm esse comando (a 2.46.0 não tem).
+- **`gh attestation verify`:** tem de terminar em `Verification succeeded!`. Ele confere a atestação de procedência que o workflow de release gravou para o SHA-256 do JAR: a assinatura, o repositório e, com o `--signer-workflow`, o próprio workflow. Só com o `--repo`, a atestação de qualquer workflow deste repositório passaria. O comando existe a partir do `gh` 2.49.0.
 
 No Maven Central, cada arquivo, o pom também, tem o seu `.asc` ao lado, conferido pela mesma chave.
 

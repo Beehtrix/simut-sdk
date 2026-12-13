@@ -46,8 +46,8 @@ COMMIT_ENTRY_PERMS = PERM_SYS_CONFIG | PERM_NET_CONFIG | PERM_USER_MGR
 
 MAX_USERS = 32
 # The firmware versions the simulator reproduces, newest first; the first is the default (--firmware). v3.1.1-pro
-# changed nothing a server sees (its web and API sources are those of v3.1.0-pro, compared on 2026-12-13), so every
-# _since("3.1.0-pro") behaviour holds for it as well.
+# changed no route, field or answer of the API (its web and API sources are those of v3.1.0-pro, compared on
+# 2026-12-13), so every _since("3.1.0-pro") behaviour holds for it as well.
 FIRMWARE_VERSIONS = ("3.1.1-pro", "3.1.0-pro", "3.0.4-pro")
 # v3.1.0-pro: every device carries an account of this name for the company's server, created with this mask (7433,
 # RECOMMENDED_SERVICE_ACCOUNT of the SDK).

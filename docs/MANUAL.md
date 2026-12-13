@@ -805,7 +805,7 @@ python3 simulator/simut_sim.py --port 18081                        # firmware v3
 python3 simulator/simut_sim.py --port 18082 --firmware 3.0.4-pro   # a versão anterior suportada
 ```
 
-O simulador reproduz a v3.1.1-pro por padrão, a v3.1.0-pro com `--firmware 3.1.0-pro` e a v3.0.4-pro com `--firmware 3.0.4-pro`. A v3.1.1-pro não mudou nada que um servidor veja e se comporta como a v3.1.0-pro. O que muda entre a v3.0.4-pro e as outras duas está no [README do simulador](../simulator/README.md#o-que-a-v310-pro-muda).
+O simulador reproduz a v3.1.1-pro por padrão, a v3.1.0-pro com `--firmware 3.1.0-pro` e a v3.0.4-pro com `--firmware 3.0.4-pro`. A v3.1.1-pro não mudou nenhuma rota, campo ou resposta da API, e o simulador a reproduz como a v3.1.0-pro. O que muda entre a v3.0.4-pro e as outras duas está no [README do simulador](../simulator/README.md#o-que-a-v310-pro-muda).
 
 **Ou com Docker Compose (dois aparelhos simultâneos, `:18081` na v3.1.1-pro e `:18082` na v3.0.4-pro):**
 

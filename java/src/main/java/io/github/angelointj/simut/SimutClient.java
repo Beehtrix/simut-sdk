@@ -340,7 +340,7 @@ public final class SimutClient implements AutoCloseable {
      *
      * @param username the account whose password changes; must not be {@code null}
      * @param oldPassword the current password of that account; must not be {@code null}. Over HTTPS it travels as typed,
-     *     and firmware v3.1.0-pro reads one of exactly 64 bytes in UTF-8 as the password's SHA-256, as its login page
+     *     and firmware v3.1.0-pro and newer reads one of exactly 64 bytes in UTF-8 as the password's SHA-256, as its login page
      *     does. To change such a password over HTTPS on that firmware, pass {@link #sha256Latin1Hex(String)} of it here;
      *     over HTTP nothing changes, because the client always sends the digest there
      * @param newPassword the new password, under the rules of {@link #changeForcedPassword(String)}; not {@code null}
@@ -607,7 +607,7 @@ public final class SimutClient implements AutoCloseable {
      * v3.1.0-pro; from v3.1.0-pro on, {@link #setUserPermissions(int, int)} changes the bits and keeps the password and the
      * PIN. The new account receives a fresh temporary password.
      *
-     * <p>On v3.1.0-pro the {@code server} account cannot be deleted, so for it the dry run below is refused with
+     * <p>From v3.1.0-pro on the {@code server} account cannot be deleted, so for it the dry run below is refused with
      * {@code users.id} and the account is left as it was.
      *
      * <p>The firmware applies {@code users.actions} one by one, so a single live {@code del}+{@code add}
@@ -1709,7 +1709,7 @@ public final class SimutClient implements AutoCloseable {
      * <p>A second rule of the SDK's own: not exactly 64 characters, and not exactly 64 bytes in UTF-8. Sixty-four is
      * the length of a SHA-256 in hex, and the device takes a field of that length as the digest itself. The login page
      * sends a password field of 64 characters as it is, so that person could not sign in there; the device's own
-     * page refuses such a new password from v3.1.0-pro on. And over HTTPS, firmware v3.1.0-pro reads a current password
+     * page refuses such a new password from v3.1.0-pro on. And over HTTPS, firmware v3.1.0-pro and newer reads a current password
      * of 64 bytes in {@code /api/login_chpass} as the digest, so a later {@link #changePassword} with it would be
      * refused and cost the lockout penalty.
      */

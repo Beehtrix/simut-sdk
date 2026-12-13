@@ -4,7 +4,7 @@ Todas as mudanças relevantes deste repositório são registradas aqui. As vers�
 
 ## [Não publicado]
 
-Compatível com o simut-pro **v3.1.1-pro**, de 2026-12-13, além da v3.1.0-pro e da v3.0.4-pro. A v3.1.1-pro não muda nada que um servidor veja: o código de web e de API dela é o da v3.1.0-pro, comparado no código-fonte do firmware em 2026-12-13, e o SDK funciona com ela sem mudança. O que muda para quem chama o SDK: nada.
+Compatível com o simut-pro **v3.1.1-pro**, de 2026-12-13, além da v3.1.0-pro e da v3.0.4-pro. A v3.1.1-pro não muda nenhuma rota, campo ou resposta da API: o código de web e de API dela é o da v3.1.0-pro, comparado no código-fonte do firmware em 2026-12-13. O SDK não muda para ela, e para quem chama o SDK nada muda.
 
 ### Simulador e exemplo
 - **Simulador:** `--firmware 3.1.1-pro` é o padrão novo e se comporta como a v3.1.0-pro; `--firmware 3.1.0-pro` e `--firmware 3.0.4-pro` continuam. A `simut-1` do Docker Compose passou para a v3.1.1-pro, e o `run_e2e.py` aceita `--firmware 3.1.1-pro`.

@@ -2629,10 +2629,9 @@ class SimutFirmwareVersionTests(unittest.TestCase):
                 self._auth(client, "servidor", "NovaSenha42")
 
 
-
 class SimutFirmwareV311Tests(SimutFirmwareVersionTests):
-    """v3.1.1-pro changed nothing a server sees (its web and API sources are those of v3.1.0-pro): every v3.1.0-pro
-    behaviour above holds on it, run here again against a device that says it is v3.1.1-pro."""
+    """v3.1.1-pro changed no route, field or answer of the API (its web and API sources are those of v3.1.0-pro):
+    every v3.1.0-pro behaviour above holds on it, run here again against a device that says it is v3.1.1-pro."""
 
     V310 = "3.1.1-pro"
 

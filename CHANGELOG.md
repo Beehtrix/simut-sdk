@@ -2,7 +2,9 @@
 
 Todas as mudanças relevantes deste repositório são registradas aqui. As versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/): enquanto a versão for 0.x, uma versão menor pode mudar a API, e esta página diz o que muda para quem chama o SDK.
 
-## [Não publicado]
+## [0.2.1] — 2026-12-13
+
+No Maven Central (`io.github.angelointj:simut-sdk:0.2.1`) e no GitHub, com o JAR, as fontes, o Javadoc e o `SHA256SUMS`, cada JAR assinado pela mesma chave da 0.1.0 e da 0.2.0 ([como conferir](SECURITY.md#conferir-o-que-você-baixou)). É uma versão de correção: a API do SDK não muda.
 
 Compatível com o simut-pro **v3.1.1-pro**, de 2026-12-13, além da v3.1.0-pro e da v3.0.4-pro. A v3.1.1-pro não muda nenhuma rota, campo ou resposta da API: o código de web e de API dela é o da v3.1.0-pro, comparado no código-fonte do firmware em 2026-12-13. O SDK não muda para ela, e para quem chama o SDK nada muda.
 

@@ -1518,6 +1518,51 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(simulator_calls(), calls_before, "um corpo inválido chegou ao simulador")
         self.assertEqual(stack.sim_state(0)["cfg"], cfg_before)
 
+    def test_25_simulador_fora_do_ar_reset_e_panel_edit_respondem_502_sem_pilha(self) -> None:
+        """Experimento 3 (`sim/reset`) e painel-edit chamam callSimulator por fora do SDK: com o simulador 2 fora do ar,
+        a ConnectException virava 500 com pilha no log. Agora as duas respondem 502 SimulatorError, como as rotas do SDK
+        (`sync`, `touch-test`) já respondiam com 502 SimutException, e a mensagem diz que o simulador não respondeu e
+        como subi-lo de novo."""
+        stack = self.stack
+        down1, down2 = free_ports(2)
+        # As duas portas apontam para nada: o lab-down não fala com os simuladores do stack compartilhado.
+        lab = stack.start_lab(
+            "lab-down", port=free_ports(1)[0], extra_env={"SIM1_PORT": str(down1), "SIM2_PORT": str(down2)}
+        )
+        try:
+            hdrs = {"X-Requested-With": "SimutLab", "Content-Type": "application/json"}
+            base = f"/api/lab/devices/{UID2}"
+            cases: tuple[tuple[str, bytes], ...] = (
+                ("/sim/reset", b""),
+                ("/sim/panel-edit", json.dumps({"slot": 0, "temp": [3.0, 7.0], "maint": 300, "user": "display"}).encode()),
+            )
+            for suffix, body in cases:
+                with self.subTest(caso=suffix):
+                    resp = request(lab.port, "POST", base + suffix, headers=hdrs, body=body)
+                    self.assertEqual(resp.status, 502, resp.text[:300])
+                    out = resp.json()
+                    self.assertEqual(out["type"], "SimulatorError", out)
+                    self.assertIn("não respondeu", out["error"])
+                    self.assertIn("start_lab.sh", out["error"])
+                    self.assertNotIn("Erro interno no servidor", resp.text)
+            # Controle: a rota que passa pelo SDK já respondia 502 para o mesmo aparelho fora do ar, e o lab segue de pé.
+            sync = request(lab.port, "POST", base + "/sync", headers=hdrs)
+            self.assertEqual(sync.status, 502, sync.text[:300])
+            self.assertEqual(sync.json()["type"], "SimutException", sync.text[:300])
+            self.assertEqual(request(lab.port, "GET", "/api/lab/health").status, 200)
+            # O trace registra as duas falhas como falha do simulador, e o log não ganha pilha de ConnectException.
+            trace = request(lab.port, "GET", "/api/lab/overview").json()["traceLog"]
+            for method in ("POST /_sim/reset", "POST /_sim/panel_edit"):
+                entries = [t for t in trace if t["sdkMethod"] == method]
+                self.assertEqual(len(entries), 1, method)
+                self.assertFalse(entries[0]["ok"], entries[0])
+                self.assertIn("não respondeu", entries[0]["summary"])
+            log = lab.log.read_text(encoding="utf-8", errors="replace")
+            self.assertNotIn("ConnectException", log)
+            self.assertNotIn("Erro interno", log)
+        finally:
+            terminate(lab.proc)
+
     # -- item 14: números e permissões ------------------------------------------------------------
 
     def test_30_perms_so_aceita_bits_conhecidos_e_numeros_finitos(self) -> None:
